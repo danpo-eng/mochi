@@ -35,8 +35,7 @@ export class Config {
         this._onChange = onChange;
         this._onPlay = onPlay;
         GLib.mkdir_with_parents(FOLDER, 0o755);
-        this._monitor = Gio.File.new_for_path(FOLDER).monitor_directory(Gio.FileMonitorFlags.NONE, null);
-        this._monitor.connect('changed', () => {
+        this._watch(() => {
             this._load();
             const wish = this._takeWish();
             if (wish)
@@ -44,6 +43,16 @@ export class Config {
         });
         this._load();
         this._takeWish(); // Too late for one from before Mochi was here.
+    }
+
+    _watch(onChange) {
+        try {
+            this._monitor = Gio.File.new_for_path(FOLDER).monitor_directory(Gio.FileMonitorFlags.NONE, null);
+            this._monitor.connect('changed', onChange);
+        } catch (error) {
+            // The system can run out of file watchers. Changes then wait for the next login.
+            console.warn(`Mochi cannot watch for changes: ${error.message}`);
+        }
     }
 
     _load() {
@@ -81,6 +90,6 @@ export class Config {
     }
 
     destroy() {
-        this._monitor.cancel();
+        this._monitor?.cancel();
     }
 }

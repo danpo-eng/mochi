@@ -240,6 +240,24 @@ export default class MochiTest extends Extension {
         check('stops teaching after a while', await until(() => this.extension.config.isNew === false, 40));
     }
 
+    async _watchers() {
+        const folder = Object.getPrototypeOf(Gio.File.new_for_path('/'));
+        const original = folder.monitor_directory;
+        folder.monitor_directory = () => {
+            throw new Error('no watchers left');
+        };
+        Main.extensionManager.disableExtension(UUID);
+        await until(() => !this.extension.mochi, 5);
+        Main.extensionManager.enableExtension(UUID);
+        check('Mochi appears even without file watchers', await until(() => this.extension.mochi && this.extension.config, 5));
+        if (original)
+            folder.monitor_directory = original;
+        Main.extensionManager.disableExtension(UUID);
+        await until(() => !this.extension.mochi, 5);
+        Main.extensionManager.enableExtension(UUID);
+        check('and is normal again afterwards', await until(() => this.extension.config?._monitor, 5));
+    }
+
     async _friendly() {
         const {extension: e} = this;
         const says = text => until(() => this.mochi.bubble.visible && this.mochi.bubble.text.includes(text), 4);

@@ -45,7 +45,7 @@ echo "== installer on $(gnome-shell --version)"
 set_key enabled-extensions "[]"
 install
 check "a new user can install" installed
-check "the mochi command is there" cmp -s "$root/mochi" "$HOME/.local/bin/mochi"
+check "the mochi command is there" test "$(cat "$root/mochi")" = "$(cat "$HOME/.local/bin/mochi")"
 check "it is enabled" is enabled-extensions "['$uuid']"
 install
 check "installing twice enables it once" is enabled-extensions "['$uuid']"
