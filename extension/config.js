@@ -1,0 +1,71 @@
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+
+import {setMochiColor} from './draw.js';
+
+// The "mochi" command writes these small files. Watching them means no logging out after a change.
+const FOLDER = GLib.build_filenamev([GLib.get_user_config_dir(), 'mochi']);
+const NIGHT = '23:00 7:00';
+
+function read(name) {
+    try {
+        const file = Gio.File.new_for_path(GLib.build_filenamev([FOLDER, name]));
+        return new TextDecoder().decode(file.load_contents(null)[1]).trim();
+    } catch {
+        return ''; // No file means the usual choice.
+    }
+}
+
+// Two times such as "23:00 7:00", in minutes after midnight. Null means no bedtime.
+function parseNight(text) {
+    const times = text.match(/^(\d{1,2}):(\d{2}) (\d{1,2}):(\d{2})$/);
+    if (!times)
+        return null;
+    const [h1, m1, h2, m2] = times.slice(1).map(Number);
+    return {from: h1 * 60 + m1, to: h2 * 60 + m2};
+}
+
+export class Config {
+    constructor(onChange, onPlay) {
+        this._onChange = onChange;
+        this._onPlay = onPlay;
+        GLib.mkdir_with_parents(FOLDER, 0o755);
+        this._monitor = Gio.File.new_for_path(FOLDER).monitor_directory(Gio.FileMonitorFlags.NONE, null);
+        this._monitor.connect('changed', () => {
+            this._load();
+            const wish = this._takeWish();
+            if (wish)
+                this._onPlay(wish);
+        });
+        this._load();
+        this._takeWish(); // Too late for one from before Mochi was here.
+    }
+
+    _load() {
+        const color = read('color');
+        setMochiColor(/^#[0-9a-f]{6}$/i.test(color) ? color : null);
+        this.night = parseNight(read('sleep') || NIGHT);
+        this._onChange();
+    }
+
+    // "mochi play dance" leaves a wish here. It is removed, so it happens once.
+    _takeWish() {
+        const wish = read('play');
+        if (wish)
+            GLib.unlink(GLib.build_filenamev([FOLDER, 'play']));
+        return wish;
+    }
+
+    get isNight() {
+        if (!this.night)
+            return false;
+        const now = new Date();
+        const minute = now.getHours() * 60 + now.getMinutes();
+        const {from, to} = this.night;
+        return from < to ? minute >= from && minute < to : minute >= from || minute < to;
+    }
+
+    destroy() {
+        this._monitor.cancel();
+    }
+}

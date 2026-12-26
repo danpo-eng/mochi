@@ -82,6 +82,7 @@ export class Character {
         this._bubbleLeft = 0;
         this._pesteredAt = -Infinity;
         this._rub = 0;
+        this._bed = this._cover = 0;
         this._blinkAt = between(1, 4);
         this.pose = basePose(0);
         this._addActors();
@@ -105,6 +106,7 @@ export class Character {
         // Only the body takes clicks, so windows behind the rest of the canvas stay usable.
         this.hit = new St.Widget({width: 92 * S, height: 84 * S, reactive: true});
         this.hit.connect('button-press-event', (_actor, event) => {
+            this.onTouch?.();
             if (event.get_button() === 1) {
                 const [px, py] = global.get_pointer();
                 this._press = {px, py, x: this.x, h: this.h};
@@ -319,7 +321,11 @@ export class Character {
         if (this._rubFrom)
             this._rub += Math.hypot(px - this._rubFrom[0], py - this._rubFrom[1]);
         this._rubFrom = [px, py];
-        if (this._rub > 260 && (this.calm || this.move === 'walk')) {
+        if (this._rub > 260 && this.move === 'night') {
+            // Petting is fine, only a tap wakes Mochi.
+            this._rub = 0;
+            this.puff('heart', between(-30, 30), -80, 0, -26);
+        } else if (this._rub > 260 && (this.calm || this.move === 'walk')) {
             this._rub = 0;
             this.play('pet');
             this.say(pick(['Hehe, that tickles!', 'More, please.', 'Best day ever.']), 1.8);
@@ -472,6 +478,14 @@ export class Character {
             this._onFree(this);
     }
 
+    _bedStep(dt) {
+        const inBed = ['bedtime', 'night'].includes(this.move) || this.move === 'morning' && this.t < 1.8;
+        const tucked = this.move === 'night' || this.move === 'bedtime' && this.t > 3.7;
+        const towards = (value, on, speed) => clamp(value + (on ? dt : -dt) * speed, 0, 1);
+        this._bed = this.held || this.air ? 0 : towards(this._bed, inBed, 1.6);
+        this._cover = towards(this._cover, tucked, 1.8);
+    }
+
     _makePose() {
         const p = basePose(this.clock);
         const [mx, my] = this.lookAt ?? global.get_pointer();
@@ -491,6 +505,8 @@ export class Character {
             p.k = Math.min(1, this.t / this.length);
             MOVES[this.move].pose(p, this.t, p.k, this);
         }
+        p.bed = this._bed;
+        p.cover = this._cover;
         if (p.wings)
             p.rot += clamp(this._vx / 1400, -0.25, 0.25);
         p.rot += this._spin;
@@ -504,6 +520,7 @@ export class Character {
     tick(dt, clock) {
         this.clock = clock;
         this._gate += dt;
+        this._bedStep(dt);
         if (clock > this._blinkAt + 0.16)
             this._blinkAt = clock + between(2, 5);
         this._squash *= Math.exp(-dt * 6);
@@ -534,7 +551,7 @@ export class Character {
         const feet = floor - this.h - p.y * S;
         place(this.canvas, this.x - HALF * S, feet - ABOVE * S);
         place(this.hit, this.x + (p.x - 46) * S, feet - 84 * S);
-        const key = MOVES[this.move].quiet && this.calm && !this.particles.length ? poseKey(p) : null;
+        const key = MOVES[this.move].quiet && this.calm && !this._bed && !this.particles.length ? poseKey(p) : null;
         if (key === null || key !== this._drawnKey)
             this.canvas.queue_repaint();
         this._drawnKey = key;

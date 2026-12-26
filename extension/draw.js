@@ -12,8 +12,10 @@ const TAU = Math.PI * 2;
 const {sin, cos, abs, min, max, floor, round, PI} = Math;
 const lerp = (a, b, k) => a + (b - a) * k;
 
-const BODY = '#e07f5e', LIGHT = '#f3a585', SHADE = '#c4633f', INK = '#2e1610';
+const INK = '#2e1610';
+const CORAL = ['#e07f5e', '#f3a585', '#c4633f'];
 export const PINK = '#ff8d8a', RED = '#ee4866', GOLD = '#ffc93c', BLUE = '#4b5fc0';
+const WOOD = ['#c98a55', '#a86a3c'];
 const MOUTH = '#7a2320', VIOLET = '#8a6be0', CRUMB = '#dda15e', WHITE = '#ffffff';
 export const FUN = [RED, GOLD, '#3fa7e0', VIOLET, WHITE];
 
@@ -21,10 +23,30 @@ let cr = null;
 let alpha = 1;
 const colors = new Map();
 
+// The three body tones of whoever is being drawn. Friends stay coral.
+let [BODY, LIGHT, SHADE] = CORAL;
+let mochiTones = CORAL;
+
 function rgb(hex) {
     if (!colors.has(hex))
         colors.set(hex, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255));
     return colors.get(hex);
+}
+function mix(a, b, k) {
+    const from = rgb(a), to = rgb(b);
+    return `#${from.map((v, i) => round(lerp(v, to[i], k) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+// Null goes back to coral.
+export function setMochiColor(hex) {
+    if (!hex) {
+        mochiTones = CORAL;
+        return;
+    }
+    // The face is drawn in dark ink, so a very dark body is made lighter.
+    const [r, g, b] = rgb(hex);
+    const bright = 0.3 * r + 0.59 * g + 0.11 * b;
+    const body = bright < 0.35 ? mix(hex, WHITE, (0.35 - bright) / (1 - bright)) : hex;
+    mochiTones = [body, mix(body, WHITE, 0.35), mix(body, '#5a2038', 0.26)];
 }
 function paint(hex) {
     cr.setSourceRGBA(...rgb(hex), alpha);
@@ -557,12 +579,60 @@ function begin(context, width, half, above) {
 }
 
 // particles are in units relative to the feet, like everything else here.
+// The bed stands on the floor, so it stays down when Mochi hops up.
+function placeBed(p, fn) {
+    cr.save();
+    cr.translate(p.x + (1 - p.bed) * 46, p.y);
+    faded(p.bed, fn);
+    cr.restore();
+}
+function bedBack() {
+    box(-64, -72, 128, 70, 18, WOOD[1]);
+    box(-57, -65, 114, 60, 13, WOOD[0]);
+    box(-51, -60, 102, 40, 17, '#ece8fb');
+    box(-49, -61, 98, 36, 16, WHITE);
+    box(-62, -17, 124, 15, 5, '#f3ecdf');
+}
+function bedFront(p) {
+    if (p.cover > 0) {
+        const top = lerp(-8, -30, p.cover) - sin(p.t * 1.6) * 0.8;
+        const edge = lift => {
+            cr.moveTo(-60, top + 7 - lift);
+            cr.curveTo(-36, top - 4 - lift, 36, top - 4 - lift, 60, top + 7 - lift);
+        };
+        cr.newPath();
+        edge(0);
+        cr.lineTo(62, -4);
+        cr.lineTo(-62, -4);
+        cr.closePath();
+        fill(BLUE);
+        if (p.cover > 0.8) {
+            for (const [x, y, s] of [[-42, -13, 3.6], [-14, -15, 3], [15, -12, 3.6], [43, -14, 3]])
+                star(x, y, s, GOLD);
+        }
+        cr.newPath();
+        edge(0);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        stroke(6.5, WHITE);
+        if (p.cover > 0.9) {
+            for (const x of [-19, 19])
+                ell(x, top - 1, 7.5, 5.5, BODY);
+        }
+    }
+    box(-66, -9, 132, 8, 3.5, WOOD[1]);
+    for (const x of [-66, 57])
+        box(x, -15, 9, 15, 3, WOOD[0]);
+}
+
 export function drawCharacter(context, width, who, p, wear, particles) {
     begin(context, width, HALF, ABOVE);
+    [BODY, LIGHT, SHADE] = who === 'mochi' ? mochiTones : CORAL;
     if (p.shadow > 0)
         faded(0.16, () => ell(p.x, 1, 44 * p.grow, 5, '#000000'));
     if (p.rainbow)
         rainbow(p);
+    if (p.bed)
+        placeBed(p, bedBack);
     cr.save();
     cr.translate(p.x, 0);
     cr.scale(p.grow, p.grow);
@@ -587,6 +657,8 @@ export function drawCharacter(context, width, who, p, wear, particles) {
     cr.translate(0, p.sit ? 9 : 0);
     PROPS[p.prop]?.(anchors, p);
     cr.restore();
+    if (p.bed)
+        placeBed(p, () => bedFront(p));
     for (const q of particles) {
         // Fade near the canvas edge, so nothing is cut off in a hard line.
         const edge = min(1, max(0, (HALF - 6 - abs(q.x)) / 16), max(0, (q.y + ABOVE - 8) / 16));

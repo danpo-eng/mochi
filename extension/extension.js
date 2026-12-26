@@ -5,6 +5,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Character, bounds, greeting} from './character.js';
+import {Config} from './config.js';
 import {TRICKS, between, clamp, pick} from './moves.js';
 import {Camp, Visit} from './shows.js';
 import {CAMP_MINUTES, HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './settings.js';
@@ -13,6 +14,9 @@ const FAST_MS = 33;
 const CALM_MS = 100;
 const SLEEP_MS = 150;
 const PAUSED_MS = 500;
+const STAY_UP_MINUTES = 15; // after being woken at night
+const MUMBLE_MINUTES = [3, 8];
+const MUMBLES = ['mmm… cookies…', 'five more minutes…', 'no, YOU are squishy…', 'wait for me, Pinch…', 'so many marshmallows…'];
 const EVENTS = {pester: PESTER_MINUTES, visit: VISIT_MINUTES, camp: CAMP_MINUTES};
 
 function weighted(table) {
@@ -41,6 +45,9 @@ export default class MochiExtension extends Extension {
             this._plan(name);
         const {left, right} = bounds();
         this.mochi = new Character('mochi', (left + right) / 2, () => this._choose());
+        this.config = new Config(() => this.mochi.canvas.queue_repaint(), name => this._grant(name));
+        this._awakeUntil = 0;
+        this.mochi.onTouch = () => (this._awakeUntil = this.clock + STAY_UP_MINUTES * 60);
         this.mochi.onAsk = () => this.show || this.trick();
         this.mochi.play('wave');
         this.mochi.say(greeting(), 4);
@@ -53,6 +60,8 @@ export default class MochiExtension extends Extension {
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = null;
+        this.config.destroy();
+        this.config = null;
         this.show?.destroy();
         this.show = null;
         this.mochi.destroy();
@@ -71,6 +80,19 @@ export default class MochiExtension extends Extension {
         this.mochi.trick(name);
     }
 
+    // Asked for from the terminal.
+    _grant(name) {
+        if (this.show || this.mochi.angry || !this.mochi.canAct)
+            return this.mochi.say(this.mochi.angry ? 'Hmph. Cookie first.' : 'One moment!', 2);
+        this.mochi.onTouch();
+        if (name === 'friends' || name === 'camp')
+            this.start(name === 'camp' ? 'camp' : 'visit');
+        else if (name === 'fly')
+            this.mochi.flyAround();
+        else if (TRICKS.includes(name))
+            this.trick(name);
+    }
+
     _plan(name) {
         this.due[name] = this.clock + between(...EVENTS[name]) * 60;
     }
@@ -78,6 +100,10 @@ export default class MochiExtension extends Extension {
     _choose() {
         if (this.show)
             return this.show.assign(this.mochi);
+        if (this._shouldSleep()) {
+            this._mumbleAt = this.clock + between(...MUMBLE_MINUTES) * 60;
+            return this.mochi.play('bedtime');
+        }
         const event = Object.keys(EVENTS).find(name => this.clock > this.due[name]);
         if (event && pointerIsFree()) {
             this._plan(event);
@@ -95,6 +121,19 @@ export default class MochiExtension extends Extension {
             this.mochi.play(habit);
             if (habit !== 'yawn' && Math.random() < 0.15)
                 this.mochi.say(pick(PHRASES), 4);
+        }
+    }
+
+    _shouldSleep() {
+        return this.config.isNight && this.clock >= this._awakeUntil;
+    }
+
+    _sleepStep() {
+        if (!this._shouldSleep()) {
+            this.mochi.play('morning');
+        } else if (this.clock > this._mumbleAt) {
+            this._mumbleAt = this.clock + between(...MUMBLE_MINUTES) * 60;
+            this.mochi.say(pick([...MUMBLES, `mmm… ${new Date().getHours() % 12 || 12} o'clock…`]), 4);
         }
     }
 
@@ -116,7 +155,7 @@ export default class MochiExtension extends Extension {
     _pace() {
         if (!this.mochi.calm || this.show && !this.show.calm)
             return FAST_MS;
-        return this.mochi.move === 'sleep' ? SLEEP_MS : CALM_MS;
+        return ['sleep', 'night'].includes(this.mochi.move) ? SLEEP_MS : CALM_MS;
     }
 
     _tick() {
@@ -125,6 +164,8 @@ export default class MochiExtension extends Extension {
         this._last = now;
         this.clock += dt;
         this.mochi.tick(dt, this.clock);
+        if (this.mochi.move === 'night')
+            this._sleepStep();
         this.show?.tick(dt);
         if (this.show?.done) {
             this.show.destroy();
