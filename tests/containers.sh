@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests Mochi on other distros. Usage: tests/containers.sh IMAGE...
 # For example: tests/containers.sh docker.io/library/ubuntu:24.04
+# MOCHI_TEST_SUITES picks tests, as in tests/test.sh. All of them run if it is not set.
 # Needs podman or docker. Logs and screenshots end up in test-results/.
 set -uo pipefail
 

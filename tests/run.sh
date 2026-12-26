@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests Mochi in a hidden GNOME Shell. Usage: tests/run.sh [output folder]
-# MOCHI_TEST_SUITES picks suites, for example "mousePlay" or "soak".
+# Tests Mochi in hidden GNOME sessions. Usage: tests/run.sh [output folder]
+# MOCHI_TEST_SUITES picks suites, for example "mousePlay,night" or "soak". Each one runs in every
+# session that lists it.
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -8,6 +9,8 @@ source "$root/tests/shell.sh"
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+wanted=,${MOCHI_TEST_SUITES:-all},
+wanted=${wanted//,installer,/,}
 failed=0
 
 run() {
@@ -22,15 +25,30 @@ run() {
     rm -rf "$home" 2>/dev/null
 }
 
-if [[ -n ${MOCHI_TEST_SUITES:-} ]]; then
-    run custom "$MOCHI_TEST_SUITES" "${MOCHI_TEST_LIMIT:-3600}" --virtual-monitor 1280x800
-else
-    run main watchers,friendly,night,wishes,colors,moves,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
-    run small mousePlay,temper,bubbles 300 --virtual-monitor 1024x600
-    run large mousePlay,temper,scaling 300 --virtual-monitor 3840x2160
-    run monitors monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080
-    run day day 600 --virtual-monitor 1920x1080
-fi
+# session NAME SUITES LIMIT SHELL_OPTIONS... runs the wanted suites of this session.
+session() {
+    local name=$1 suites=$2 limit=$3 suite chosen=
+    shift 3
+    for suite in ${suites//,/ }; do
+        if [[ $wanted == *,all,* || $wanted == *,$suite,* ]]; then
+            chosen+=,$suite
+        fi
+        left=${left//,$suite,/,}
+    done
+    [[ -z $chosen ]] || run "$name" "${chosen#,}" "$limit" "$@"
+}
+
+left=${wanted//,all,/,}
+session main watchers,friendly,night,wishes,colors,moves,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
+session small mousePlay,temper,bubbles 300 --virtual-monitor 1024x600
+session large mousePlay,temper,scaling 300 --virtual-monitor 3840x2160
+session monitors monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080
+session day day 600 --virtual-monitor 1920x1080
+
+# Suites that only run when asked for, such as soak.
+left=${left#,}
+left=${left%,}
+[[ -z $left ]] || run custom "$left" 3600 --virtual-monitor 1280x800
 
 [[ $failed == 0 ]] && echo "All tests passed." || echo "Some tests failed. Details are in $out"
 exit "$failed"
