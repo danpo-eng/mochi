@@ -1,0 +1,655 @@
+// Drives Mochi with a virtual mouse and writes one PASS or FAIL line per check.
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
+import System from 'system';
+
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const UUID = 'mochi@desktop-pet';
+const OUT = GLib.getenv('MOCHI_TEST_OUT');
+const SUITES = GLib.getenv('MOCHI_TEST_SUITES').split(',');
+
+function log(line) {
+    const stream = Gio.File.new_for_path(`${OUT}/log.txt`).append_to(Gio.FileCreateFlags.NONE, null);
+    stream.write_all(`${line}\n`, null);
+    stream.close(null);
+}
+const check = (name, ok, detail = '') => log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` (${detail})`}`);
+const sleep = seconds => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, seconds * 1000, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+async function until(condition, seconds) {
+    for (const end = GLib.get_monotonic_time() + seconds * 1e6; GLib.get_monotonic_time() < end;) {
+        if (condition())
+            return true;
+        await sleep(0.05);
+    }
+    return Boolean(condition());
+}
+
+const readFile = path => new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+async function memoryMB() {
+    for (let i = 0; i < 3; i++) {
+        System.gc();
+        await sleep(0.5);
+    }
+    const usage = readFile('/proc/self/smaps_rollup');
+    const kB = name => Number(usage.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))[1]);
+    // The system may move idle memory to swap, which would look like a drop.
+    return (kB('Private_Dirty') + kB('Swap')) / 1024;
+}
+
+async function screenshot(name, x, y, width, height) {
+    const stream = Gio.File.new_for_path(`${OUT}/${name}.png`).replace(null, false, Gio.FileCreateFlags.NONE, null);
+    const shooter = new Shell.Screenshot();
+    await new Promise((resolve, reject) => shooter.screenshot_area(x, y, width, height, stream, (_source, result) => {
+        try {
+            shooter.screenshot_area_finish(result);
+            resolve();
+        } catch (error) {
+            reject(error);
+        }
+    }));
+    stream.close(null);
+}
+
+class Mouse {
+    constructor() {
+        const backend = global.stage.context?.get_backend?.() ?? Clutter.get_default_backend();
+        this._device = backend.get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    }
+
+    move(x, y) {
+        this._device.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+    }
+
+    press(button = 1) {
+        this._device.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
+    }
+
+    release(button = 1) {
+        this._device.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
+    }
+
+    async grab(who) {
+        const at = middleOf(who);
+        this.move(...at);
+        await sleep(0.15);
+        this.press();
+        await sleep(0.15);
+        return at;
+    }
+
+    async tap(who) {
+        await this.grab(who);
+        this.release();
+        await sleep(0.2);
+    }
+
+    async throw(who, dx, dy) {
+        const [x, y] = await this.grab(who);
+        for (let i = 1; i <= 5; i++) {
+            this.move(x + dx * i / 5, y + dy * i / 5);
+            await sleep(0.034);
+        }
+        this.release();
+        await sleep(0.12);
+    }
+}
+
+const workArea = () => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+function middleOf(who) {
+    const [x, y] = who.hit.get_transformed_position();
+    return [x + who.hit.width / 2, y + who.hit.height / 2];
+}
+function insidePrimary(who) {
+    const {x, y, width, height} = workArea();
+    const [px, py] = middleOf(who);
+    return px >= x && px < x + width && py >= y && py < y + height;
+}
+
+export default class MochiTest extends Extension {
+    enable() {
+        // Unlocking enables every extension again, but the tests run once.
+        if (globalThis.mochiTestStarted)
+            return;
+        globalThis.mochiTestStarted = true;
+        this._run().catch(error => log(`FAIL test crashed (${error}\n${error.stack})`)).finally(() => log('DONE'));
+    }
+
+    disable() {}
+
+    async _run() {
+        await until(() => !Main.layoutManager._startingUp, 30);
+        this.mouse = new Mouse();
+        if (SUITES.includes('gone')) {
+            await sleep(3);
+            check('Mochi stays away after uninstalling', !Main.extensionManager.lookup(UUID));
+            return;
+        }
+        await until(() => this.extension?.mochi, 10);
+        if (SUITES.includes('firstLogin'))
+            await this._firstLogin();
+        await this._closeOverview();
+
+        const loaded = Main.extensionManager.lookup(UUID);
+        check('Mochi loads', this.extension?.mochi && !loaded.error, loaded?.error ?? '');
+        if (!this.extension?.mochi)
+            return;
+        this.mouse.move(...this._corner());
+        for (const suite of SUITES.filter(s => s !== 'firstLogin')) {
+            log(`# ${suite}`);
+            await this[`_${suite}`]();
+            if (this.extension?.mochi)
+                await this._reset();
+        }
+    }
+
+    get extension() {
+        return Main.extensionManager.lookup(UUID)?.stateObj;
+    }
+
+    get mochi() {
+        return this.extension.mochi;
+    }
+
+    // Away from Mochi, on the primary monitor.
+    _corner() {
+        const {x, y, width} = workArea();
+        return [x + width * 0.2, y + 100];
+    }
+
+    async _reset(move = 'idle') {
+        const {mochi} = this;
+        const {x, width} = workArea();
+        mochi.air = mochi.held = mochi.angry = false;
+        mochi.h = 0;
+        mochi.x = x + width / 2;
+        mochi._throws = [];
+        mochi._pesteredAt = -Infinity;
+        mochi.play(move);
+        mochi.length = 60;
+        this.mouse.move(...this._corner());
+        // Let the next frame put the clickable area in place.
+        await sleep(0.25);
+        return mochi;
+    }
+
+    async _closeOverview() {
+        // GNOME can still open it by itself just after starting, so it has to stay closed for a while.
+        let closedFor = 0;
+        await until(() => {
+            if (Main.overview.visible)
+                Main.overview.hide();
+            closedFor = Main.overview.visible || Main.layoutManager._startingUp ? 0 : closedFor + 1;
+            return closedFor > 30;
+        }, 30);
+    }
+
+    // GNOME logs in to the overview. Mochi should wait there and greet when the desktop appears.
+    async _firstLogin() {
+        log('# firstLogin');
+        const {mochi} = this;
+        check('Mochi is there after logging in', mochi, Main.extensionManager.lookup(UUID)?.error ?? '');
+        if (!mochi)
+            return;
+        const inOverview = await until(() => Main.overview.visible && !Main.layoutManager._startingUp, 10);
+        await sleep(5);
+        Main.overview.hide();
+        await until(() => !Main.overview.visible, 5);
+        const {clock} = this.extension;
+        await sleep(1);
+        check('waits for the desktop to greet', inOverview && clock < 1 && mochi.bubble.visible && mochi.move === 'wave',
+            `${mochi.move} after ${clock.toFixed(1)} s`);
+        await screenshot('greeting', 0, 0, global.stage.width, global.stage.height);
+        let busy = 0;
+        for (let i = 0; i < 60; i++) {
+            await sleep(0.5);
+            busy += mochi.bubble.visible ? 0.5 : 0;
+        }
+        check('is mostly quiet in the first half minute', busy < 16, `spoke for ${busy} s`);
+    }
+
+    async _liveUninstall() {
+        Gio.Subprocess.new(['bash', `${GLib.getenv('MOCHI_TEST_ROOT')}/uninstall.sh`], Gio.SubprocessFlags.NONE);
+        check('leaves the running desktop when uninstalled', await until(() => !this.extension?.mochi, 10));
+    }
+
+    async _overview() {
+        const mochi = await this._reset('sit');
+        const spot = middleOf(mochi);
+        Main.overview.show();
+        await until(() => Main.overview.visible && !Main.overview.animationInProgress, 5);
+        await sleep(0.7);
+        const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...spot);
+        check('never covers the dock in the overview', picked !== mochi.hit);
+        const {clock} = this.extension;
+        await sleep(1.5);
+        check('pauses in the overview', this.extension.clock === clock);
+        await screenshot('overview', 0, 0, global.stage.width, global.stage.height);
+        await this._closeOverview();
+        check('goes on after the overview', await until(() => this.extension.clock > clock, 2));
+        await this.mouse.tap(mochi);
+        check('can be tapped after the overview', mochi.move === 'hop', mochi.move);
+    }
+
+    async _bubbles() {
+        const {x, y, width, height} = workArea();
+        const longest = 'I am a really chatty friend with a lot to say today!';
+        const mochi = await this._reset();
+        const top = height - 100;
+        for (const [where, px, h] of [['left', x, 0], ['right', x + width, 0], ['top left', x, top], ['top right', x + width, top]]) {
+            mochi.play('hang');
+            mochi.length = 60;
+            mochi.x = px;
+            mochi.h = h;
+            mochi.say(longest, 2);
+            await sleep(0.4);
+            const [bx, by] = mochi.bubble.get_transformed_position();
+            const {width: bw, height: bh} = mochi.bubble;
+            check(`the bubble fits at the ${where}`, bx >= x && bx + bw <= x + width && by >= y && by + bh <= y + height,
+                [bx, by, bw, bh].map(Math.round).join());
+        }
+    }
+
+    // Plays eight hours in fast forward and looks at how much attention Mochi asks for.
+    async _day() {
+        const {extension: e, mochi} = this;
+        const hours = 8, step = 0.1;
+        GLib.source_remove(e._timer);
+        e._timer = null;
+        const time = {}, events = {visit: 0, camp: 0, pester: 0};
+        let talking = 0, bubbles = 0, wasTalking = false, angry = 0, showing = 0;
+        const start = e.start.bind(e);
+        e.start = name => {
+            events[name]++;
+            start(name);
+        };
+        for (let i = 0; i < hours * 3600 / step; i++) {
+            e._last = GLib.get_monotonic_time() - step * 1e6;
+            e._tick();
+            time[mochi.move] = (time[mochi.move] ?? 0) + step;
+            const talks = mochi.bubble.visible;
+            talking += talks ? step : 0;
+            bubbles += talks && !wasTalking ? 1 : 0;
+            wasTalking = talks;
+            angry += mochi.angry ? step : 0;
+            showing += e.show ? step : 0;
+            if (i % 2000 === 0)
+                await sleep(0.01);
+        }
+        delete e.start;
+        e._last = GLib.get_monotonic_time();
+        e._schedule(33);
+        const total = hours * 3600;
+        const share = seconds => `${(seconds / total * 100).toFixed(1)}%`;
+        for (const [move, seconds] of Object.entries(time).sort((a, b) => b[1] - a[1]).slice(0, 12))
+            log(`  ${share(seconds)} ${move}`);
+        log(`  per hour: ${Object.entries(events).map(([k, n]) => `${(n / hours).toFixed(1)} ${k}`).join(', ')}, ${(bubbles / hours).toFixed(0)} bubbles`);
+        const calm = ['sit', 'sleep', 'idle', 'yawn', 'campsit', 'campsleep'].reduce((sum, k) => sum + (time[k] ?? 0), 0);
+        check('is calm most of the day', calm / total > 0.75, share(calm));
+        check('talks little', talking / total < 0.1, share(talking));
+        check('pesters at most three times an hour', events.pester / hours <= 3, events.pester);
+        check('friends and camping stay occasional', showing / total < 0.1, share(showing));
+        check('is never angry without a reason', angry === 0);
+    }
+
+    async _moves() {
+        const {MOVES} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
+        // These need a goal, a route or a friend, and are covered by the other suites.
+        const skipped = ['fly', 'pester', 'toss'];
+        for (const name of Object.keys(MOVES).filter(k => !MOVES[k].travel && !skipped.includes(k))) {
+            const mochi = await this._reset(name);
+            await sleep(1);
+            if (['sit', 'sleep', 'hug', 'balloon', 'sulk'].includes(name))
+                await screenshot(`move-${name}`, Math.round(mochi.x - 130), Math.round(global.stage.height - 230), 260, 230);
+        }
+        check('every move plays', true);
+        const mochi = await this._reset();
+        mochi.flyAround();
+        await sleep(1.5);
+        check('flies', mochi.h > 0);
+        check('lands again', await until(() => mochi.h === 0 && mochi.move !== 'fly', 60), mochi.move);
+    }
+
+    async _mousePlay() {
+        const {mouse} = this;
+        let mochi = await this._reset();
+        await mouse.tap(mochi);
+        check('a tap gives hearts', mochi.move === 'hop' && mochi.particles.length > 0, mochi.move);
+
+        mochi = await this._reset('sit');
+        const [x, y] = middleOf(mochi);
+        for (let i = 0; i < 30; i++) {
+            mouse.move(x + (i % 2 ? 20 : -20), y);
+            await sleep(0.03);
+        }
+        check('rubbing pets', await until(() => mochi.move === 'pet', 1), mochi.move);
+
+        mochi = await this._reset();
+        mouse.move(...middleOf(mochi));
+        await sleep(0.15);
+        mouse.press(3);
+        await sleep(0.1);
+        mouse.release(3);
+        await sleep(0.2);
+        check('right click does a trick', mochi.move !== 'idle', mochi.move);
+
+        mochi = await this._reset();
+        const [gx, gy] = await mouse.grab(mochi);
+        for (let i = 1; i <= 20; i++) {
+            mouse.move(gx, gy - i * 8);
+            await sleep(0.035);
+        }
+        await sleep(0.4);
+        check('dragging lifts', mochi.held && mochi.h > 120, Math.round(mochi.h));
+        mouse.release();
+        await sleep(0.2);
+        check('letting go drops gently', await until(() => !mochi.air && mochi.h === 0, 4) && !mochi.angry);
+
+        mochi = await this._reset();
+        const picked = (px, py) => global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py);
+        await sleep(0.2);
+        const [bx, by] = middleOf(mochi);
+        check('the body takes clicks', picked(bx, by) === mochi.hit);
+        check('the space beside it does not', ![mochi.hit, mochi.canvas].includes(picked(bx + 75, by)));
+    }
+
+    async _temper() {
+        const {mouse} = this;
+        const landed = mochi => until(() => !mochi.air, 8);
+        let mochi = await this._reset();
+        await mouse.throw(mochi, -350, -250);
+        check('a hard throw flies', mochi.air);
+        await landed(mochi);
+        check('one hard throw is forgiven', !mochi.angry, mochi.move);
+        for (let i = 0; i < 2; i++) {
+            const {x, width} = workArea();
+            mochi.play('idle');
+            mochi.x = x + width / 2;
+            await sleep(0.2);
+            await mouse.throw(mochi, -350, -250);
+            await landed(mochi);
+        }
+        check('three hard throws anger', mochi.angry && mochi.move === 'sulk', mochi.move);
+        await mouse.tap(mochi);
+        check('a tap gives a cookie', mochi.move === 'cookie', mochi.move);
+        check('the cookie is forgiveness', await until(() => !mochi.angry, 8));
+
+        mochi = await this._reset();
+        const {x, y, width, height} = workArea();
+        const spot = [x + width * 0.35, y + height * 0.5];
+        mouse.move(...spot);
+        this.extension.start('pester');
+        let nearest = Infinity;
+        for (let i = 0; i < 120; i++) {
+            await sleep(0.05);
+            const [mx, my] = middleOf(mochi);
+            nearest = Math.min(nearest, Math.hypot(mx - spot[0], my - spot[1]));
+        }
+        check('pestering never covers the pointer', nearest > 70, `${Math.round(nearest)} px`);
+        await mouse.tap(mochi);
+        check('a tap ends pestering', mochi.move === 'fly', mochi.move);
+        await until(() => mochi.h === 0, 15);
+
+        mochi = await this._reset();
+        this.extension.start('pester');
+        await sleep(3);
+        await mouse.throw(mochi, 350, -150);
+        await landed(mochi);
+        check('a hard throw while pestering angers', mochi.angry, mochi.move);
+        mochi.t = mochi.length - 0.1;
+        check('anger fades alone', await until(() => !mochi.angry, 2));
+    }
+
+    async _hanging() {
+        const mochi = await this._reset();
+        this.extension.trick('hang');
+        check('reaches the top and hangs', await until(() => mochi.move === 'hang', 20), mochi.move);
+        await sleep(1);
+        await this.mouse.tap(mochi);
+        check('a tap makes it fall', mochi.air);
+        check('goes splat', await until(() => mochi.move === 'splat', 5), mochi.move);
+        check('gets up again', await until(() => mochi.move !== 'splat', 5));
+    }
+
+    async _shows() {
+        const actors = () => Main.layoutManager.uiGroup.get_n_children();
+        const before = actors();
+        for (const [kind, phases] of [
+            ['visit', ['arrive', 'hello', 'ball', 'dance', 'chase', 'laugh', 'goodbye', 'leave']],
+            ['camp', ['arrive', 'build', 'roast', 'sleep', 'wake', 'pack', 'goodbye', 'leave']],
+        ]) {
+            await this._reset();
+            this.extension.start(kind);
+            const {show} = this.extension;
+            const seen = new Set();
+            const finished = await until(() => {
+                seen.add(show.phase);
+                if (['roast', 'ball'].includes(show.phase) && show.t > 5 && !seen.has('photo')) {
+                    seen.add('photo');
+                    const {x, width} = workArea();
+                    const left = Math.max(x, Math.min(x + width - 700, Math.round(show.middle - 350)));
+                    screenshot(`show-${kind}`, left, global.stage.height - 220, 700, 220).catch(logError);
+                }
+                return !this.extension.show;
+            }, 200);
+            check(`${kind} runs to the end`, finished && phases.every(p => seen.has(p)), phases.filter(p => !seen.has(p)).join());
+        }
+        await this._reset();
+        this.extension.start('visit');
+        await sleep(6);
+        this.mochi.angry = true;
+        this.mochi.play('sulk');
+        check('anger sends friends home', await until(() => !this.extension.show, 45));
+        check('no actors are left behind', actors() === before, `${before} then ${actors()}`);
+    }
+
+    async _lifecycle() {
+        const actors = () => Main.layoutManager.uiGroup.get_n_children();
+        Main.extensionManager.disableExtension(UUID);
+        await sleep(0.5);
+        const without = actors();
+        const off = () => !this.extension?.mochi && !this.extension?._timer && actors() === without;
+        Main.extensionManager.enableExtension(UUID);
+        await sleep(0.5);
+        for (const [name, start, seconds] of [
+            ['a visit', () => this.extension.start('visit'), 6],
+            ['camping', () => this.extension.start('camp'), 10],
+            ['a drag', async () => {
+                const [x, y] = await this.mouse.grab(this.mochi);
+                this.mouse.move(x + 40, y - 150);
+            }, 0.3],
+        ]) {
+            await this._reset();
+            await start();
+            await sleep(seconds);
+            Main.extensionManager.disableExtension(UUID);
+            await sleep(0.5);
+            this.mouse.release();
+            check(`disabling during ${name} cleans up`, off(), `${without} then ${actors()}`);
+            Main.extensionManager.enableExtension(UUID);
+            check(`enabling after ${name} works`, await until(() => this.extension?.mochi, 3));
+        }
+
+        const cli = verb => Gio.Subprocess.new(['gnome-extensions', verb, UUID], Gio.SubprocessFlags.NONE);
+        cli('disable');
+        check('can be turned off from a terminal', await until(() => !this.extension?.mochi, 10));
+        cli('enable');
+        check('can be turned on from a terminal', await until(() => this.extension?.mochi, 10));
+
+        // The screen lock switches the session mode, which unloads and reloads extensions.
+        Main.sessionMode.pushMode('unlock-dialog');
+        await sleep(1);
+        check('is gone while the screen is locked', !this.extension?.mochi);
+        Main.sessionMode.popMode('unlock-dialog');
+        check('is back after unlocking', await until(() => this.extension?.mochi, 5));
+    }
+
+    _openWindow(...args) {
+        return Gio.Subprocess.new(['gjs', '-m', `${this.path}/window.js`, ...args], Gio.SubprocessFlags.NONE);
+    }
+
+    // Mochi should not disturb work in a window behind it.
+    async _windows() {
+        const {mouse} = this;
+        const mochi = await this._reset();
+        const app = this._openWindow();
+        const opened = () => global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class() !== null);
+        const ready = await until(opened, 20);
+        check('a window opens', ready);
+        if (!ready) {
+            app.force_exit();
+            return;
+        }
+        await sleep(1);
+        const window = opened();
+        window.activate(global.get_current_time());
+        await until(() => global.display.focus_window === window, 5);
+        const floor = () => workArea().y + workArea().height;
+        const middle = workArea().x + workArea().width / 2;
+
+        window.move_frame(true, Math.round(middle - 350), floor() - window.get_frame_rect().height);
+        await sleep(0.5);
+        await mouse.tap(mochi);
+        check('tapping keeps the keyboard in the window', global.display.focus_window === window && mochi.move === 'hop');
+        await this._reset();
+        const [x, y] = middleOf(mochi);
+        const beside = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x + 75, y);
+        check('clicks beside Mochi reach the window', window.get_compositor_private().contains(beside), beside);
+
+        window.move_frame(true, Math.round(middle - 350), workArea().y + 20);
+        await sleep(0.5);
+        await this._reset('sit');
+        const before = window.get_frame_rect();
+        const [fromX, fromY] = [before.x + 200, before.y + 20];
+        mouse.move(fromX, fromY);
+        await sleep(0.2);
+        mouse.press();
+        for (let i = 1; i <= 40; i++) {
+            mouse.move(fromX + (x - fromX) * i / 40, fromY + (y - fromY) * i / 40);
+            await sleep(0.03);
+        }
+        for (let i = 0; i < 30; i++) {
+            mouse.move(x + (i % 2 ? 20 : -20), y);
+            await sleep(0.03);
+        }
+        const during = mochi.move;
+        mouse.release();
+        await sleep(0.3);
+        const after = window.get_frame_rect();
+        check('a window can be dragged over Mochi', after.y - before.y > 200 && during === 'sit', `${after.y - before.y} px, ${during}`);
+        app.force_exit();
+        await until(() => !opened(), 5);
+    }
+
+    async _fullscreen() {
+        const {mochi} = this;
+        const window = this._openWindow('fullscreen');
+        const covered = await until(() => Main.layoutManager.primaryMonitor.inFullscreen, 15);
+        check('a full-screen window opens', covered);
+        await sleep(1.5);
+        const {clock} = this.extension;
+        await sleep(3);
+        check('hides and pauses under full screen', !mochi.canvas.visible && this.extension.clock === clock);
+        window.force_exit();
+        check('returns after full screen', await until(() => mochi.canvas.visible && this.extension.clock > clock, 6));
+    }
+
+    // Changes the displays the way the Settings app does.
+    async _configure(change) {
+        const call = (method, args) => new Promise((resolve, reject) => Gio.DBus.session.call(
+            'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig',
+            method, args, null, Gio.DBusCallFlags.NONE, -1, null, (bus, result) => {
+                try {
+                    resolve(bus.call_finish(result).recursiveUnpack());
+                } catch (error) {
+                    reject(error);
+                }
+            }));
+        const [serial, monitors] = await call('GetCurrentState', null);
+        const screens = monitors.map(([[connector], modes]) => {
+            const mode = modes.find(m => m[6]['is-current']) ?? modes[0];
+            return {connector, mode: mode[0], width: mode[1], scales: mode[5]};
+        });
+        const logical = change(screens).map(({x, scale, primary, screen}) =>
+            [x, 0, scale, 0, primary, [[screen.connector, screen.mode, {}]]]);
+        const temporary = 1;
+        await call('ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [serial, temporary, logical, {}]));
+        await sleep(2.5);
+    }
+
+    async _works(where) {
+        const mochi = await this._reset();
+        await sleep(0.4);
+        const {y, height} = workArea();
+        const [, top] = mochi.hit.get_transformed_position();
+        const gap = Math.abs(top + mochi.hit.height - (y + height));
+        check(`stands on the floor ${where}`, insidePrimary(mochi) && gap < 4, `${Math.round(gap)} px off`);
+        await this.mouse.tap(mochi);
+        check(`can be tapped ${where}`, mochi.move === 'hop', mochi.move);
+    }
+
+    async _scaling() {
+        for (const wanted of [2, 1.25, 1]) {
+            let scale;
+            await this._configure(([screen]) => {
+                scale = screen.scales.reduce((a, b) => Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a);
+                return [{x: 0, scale, primary: true, screen}];
+            });
+            await this._works(`at scale ${scale.toFixed(2)}`);
+        }
+    }
+
+    async _monitors() {
+        check('there are two monitors', Main.layoutManager.monitors.length === 2);
+        await this._works('with two monitors');
+        const {left, right} = {left: workArea().x, right: workArea().x + workArea().width};
+        const mochi = await this._reset();
+        await this.mouse.throw(mochi, 350, -100);
+        await until(() => !mochi.air, 8);
+        check('a throw stays on its monitor', mochi.x >= left && mochi.x <= right, Math.round(mochi.x));
+
+        const both = second => ([a, b]) => [
+            {x: 0, scale: 1, primary: !second, screen: a}, {x: a.width, scale: 1, primary: second, screen: b},
+        ];
+        await this._configure(both(true));
+        check('follows the primary monitor', await until(() => insidePrimary(this.mochi), 3));
+        await this._works('after the primary monitor moved');
+        this.extension.start('visit');
+        await sleep(5);
+        await this._configure(([a]) => [{x: 0, scale: 1, primary: true, screen: a}]);
+        check('survives unplugging during a visit', await until(() => insidePrimary(this.mochi), 3));
+        check('the visit still ends', await until(() => !this.extension.show, 150));
+        await this._configure(both(false));
+        await this._works('after plugging back in');
+    }
+
+    async _soak() {
+        const minutes = Number(GLib.getenv('MOCHI_TEST_SOAK') ?? 20);
+        const end = GLib.get_monotonic_time() + minutes * 60e6;
+        const samples = [];
+        while (GLib.get_monotonic_time() < end) {
+            for (const kind of ['visit', 'camp']) {
+                await this._reset();
+                this.extension.start(kind);
+                await until(() => !this.extension.show, 200);
+            }
+            for (let i = 0; i < 10; i++) {
+                Main.extensionManager.disableExtension(UUID);
+                await until(() => !this.extension?.mochi, 5);
+                Main.extensionManager.enableExtension(UUID);
+                await until(() => this.extension?.mochi, 5);
+            }
+            samples.push(await memoryMB());
+            log(`memory ${samples.at(-1).toFixed(1)} MB`);
+        }
+        // The first round still fills caches.
+        const growth = samples.at(-1) - samples[1];
+        check(`memory stays flat over ${minutes} minutes`, growth < 10, `${growth.toFixed(1)} MB`);
+    }
+}

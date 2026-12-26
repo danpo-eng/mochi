@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.base }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # One maintained distro per GNOME version. 45 and 47 only shipped in Fedora releases that
+        # have ended, whose archives are slow, so test those by hand: tests/containers.sh
+        base:
+          - docker.io/library/ubuntu:24.04 # GNOME 46
+          - docker.io/library/debian:13 # GNOME 48
+          - registry.fedoraproject.org/fedora:43 # GNOME 49
+          - docker.io/library/ubuntu:26.04 # GNOME 50
+          - registry.fedoraproject.org/fedora:45 # GNOME 51
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test in a container
+        run: tests/containers.sh ${{ matrix.base }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: results-${{ strategy.job-index }}
+          path: test-results

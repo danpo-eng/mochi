@@ -1,0 +1,6 @@
+{
+  "uuid": "mochi-test@local",
+  "name": "Mochi test driver",
+  "description": "Plays with Mochi inside a headless GNOME Shell. Only for tests/run.sh.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
+}
