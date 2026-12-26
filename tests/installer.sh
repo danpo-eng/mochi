@@ -30,7 +30,7 @@ is() { [[ $(get "$1") == "$2" ]] || { echo "  $1 is $(get "$1"), expected $2"; r
 sums() { (cd "$1" && find . -type f -exec cksum {} + | sort); }
 installed() { [[ $(sums "$root/extension") == "$(sums "$target")" ]]; }
 install() { output=$(bash "$root/install.sh" 2>&1); }
-uninstall() { output=$(bash "$root/uninstall.sh" 2>&1); }
+uninstall() { output=$(bash "$root/mochi" uninstall 2>&1); }
 says() { [[ $output == *"$1"* ]] || { echo "  it said: $output"; return 1; }; }
 # Runs the installer with only the given commands available.
 install_with() {
@@ -45,14 +45,60 @@ echo "== installer on $(gnome-shell --version)"
 set_key enabled-extensions "[]"
 install
 check "a new user can install" installed
+check "the mochi command is there" cmp -s "$root/mochi" "$HOME/.local/bin/mochi"
 check "it is enabled" is enabled-extensions "['$uuid']"
 install
 check "installing twice enables it once" is enabled-extensions "['$uuid']"
 echo stale > "$target/old.js"
 install
 check "an update removes old files" installed
+sed -i 's/BODY_WIDTH = 80/BODY_WIDTH = 120/' "$target/settings.js"
+install
+check "an update keeps changed settings" grep -q 'BODY_WIDTH = 120' "$target/settings.js"
+echo 'export const GONE = 1;' >> "$target/settings.js"
+install
+check "settings from another version are replaced" installed
+check "and it says so" says "back to the defaults"
+output=$("$HOME/.local/bin/mochi" 2>&1)
+check "mochi shows its commands" says "Usage: mochi"
+output=$("$HOME/.local/bin/mochi" dance 2>&1)
+check "an unknown command fails" test $? = 2
+output=$(EDITOR=cat "$HOME/.local/bin/mochi" settings 2>&1)
+check "mochi settings opens the file" says "BODY_WIDTH"
+color=$XDG_CONFIG_HOME/mochi/color
+"$HOME/.local/bin/mochi" color mint > /dev/null
+check "mochi color saves a named color" grep -qx '#86d3ae' "$color"
+"$HOME/.local/bin/mochi" color '#FF99cc' > /dev/null
+check "and a color code" grep -qx '#FF99cc' "$color"
+output=$("$HOME/.local/bin/mochi" color plaid 2>&1)
+check "an unknown color lists the choices" says "Colors: coral"
+check "and changes nothing" grep -qx '#FF99cc' "$color"
+"$HOME/.local/bin/mochi" color coral > /dev/null
+check "coral goes back to the usual color" test ! -e "$color"
+"$HOME/.local/bin/mochi" sleep 22:30 8:00 > /dev/null
+check "mochi sleep saves the times" grep -qx '22:30 8:00' "$XDG_CONFIG_HOME/mochi/sleep"
+for bad in "25:00 7:00" "7:00 7:00" "late early" "22:30"; do
+    output=$("$HOME/.local/bin/mochi" sleep $bad 2>&1)
+    check "mochi sleep refuses $bad" says "24-hour times"
+done
+output=$("$HOME/.local/bin/mochi" sleep)
+check "mochi sleep shows the times" says "22:30 8:00"
+output=$("$HOME/.local/bin/mochi" play)
+check "mochi play lists the choices" says "dance, hug"
+output=$("$HOME/.local/bin/mochi" play chess 2>&1)
+check "mochi play refuses the unknown" says "Mochi can"
+output=$("$HOME/.local/bin/mochi" start 2>&1)
+check "mochi start explains the first login" says "Log out and back in first"
 uninstall
 check "uninstall removes it" test ! -e "$target"
+check "uninstall removes the saved color" test ! -e "$XDG_CONFIG_HOME/mochi"
+check "uninstall removes the command" test ! -e "$HOME/.local/bin/mochi"
+echo other > "$HOME/.local/bin/mochi"
+install
+check "leaves another mochi program alone" grep -qx other "$HOME/.local/bin/mochi"
+uninstall
+check "also when uninstalling" grep -qx other "$HOME/.local/bin/mochi"
+rm "$HOME/.local/bin/mochi"
 check "uninstall cleans the list" is enabled-extensions "@as []"
 uninstall
 check "uninstalling twice is fine" says "moved out"

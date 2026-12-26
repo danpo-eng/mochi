@@ -43,6 +43,16 @@ async function memoryMB() {
     return (kB('Private_Dirty') + kB('Swap')) / 1024;
 }
 
+async function colorAt(x, y) {
+    const shooter = new Shell.Screenshot();
+    return new Promise((resolve, reject) => shooter.pick_color(x, y, (_source, result) => {
+        try {
+            resolve(shooter.pick_color_finish(result).find(v => typeof v === 'object'));
+        } catch (error) {
+            reject(error);
+        }
+    }));
+}
 async function screenshot(name, x, y, width, height) {
     const stream = Gio.File.new_for_path(`${OUT}/${name}.png`).replace(null, false, Gio.FileCreateFlags.NONE, null);
     const shooter = new Shell.Screenshot();
@@ -215,8 +225,104 @@ export default class MochiTest extends Extension {
     }
 
     async _liveUninstall() {
-        Gio.Subprocess.new(['bash', `${GLib.getenv('MOCHI_TEST_ROOT')}/uninstall.sh`], Gio.SubprocessFlags.NONE);
+        const mochi = command => Gio.Subprocess.new(
+            [`${GLib.get_home_dir()}/.local/bin/mochi`, command], Gio.SubprocessFlags.NONE);
+        mochi('stop');
+        check('mochi stop hides Mochi', await until(() => !this.extension?.mochi, 10));
+        mochi('start');
+        check('mochi start brings Mochi back', await until(() => this.extension?.mochi, 10));
+        mochi('uninstall');
         check('leaves the running desktop when uninstalled', await until(() => !this.extension?.mochi, 10));
+    }
+
+    async _wishes() {
+        const {extension: e} = this;
+        const {TRICKS} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
+        const [, listed] = GLib.file_get_contents(`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`);
+        const names = new TextDecoder().decode(listed).match(/things="([^"]*)"/)[1].split(' ');
+        const missing = [...new Set(TRICKS)].filter(k => !names.includes(k));
+        const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends', 'camp'].includes(k));
+        check('mochi play knows every trick', !missing.length && !unknown.length, `${missing} ${unknown}`);
+        const ask = name => Gio.Subprocess.new(
+            [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'play', name], Gio.SubprocessFlags.NONE);
+        const mochi = await this._reset('night');
+        ask('dance');
+        check('mochi play dance wakes Mochi to dance', await until(() => mochi.move === 'dance', 5), mochi.move);
+        await this._reset('idle');
+        ask('camp');
+        check('mochi play camp starts camping', await until(() => e.show?.phase, 5));
+        await sleep(1);
+        const {show} = e;
+        ask('friends');
+        await sleep(1.5);
+        check('one party at a time', e.show === show);
+        e.show.destroy();
+        e.show = null;
+    }
+
+    async _night() {
+        const {extension: e, mochi} = this;
+        const command = (...words) => Gio.Subprocess.new(
+            [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, ...words], Gio.SubprocessFlags.NONE);
+        const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
+        await this._reset('idle');
+        command('sleep', hour(-1), hour(2));
+        check('mochi sleep is picked up', await until(() => e.config.isNight, 5));
+        const picture = name => {
+            const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
+            return screenshot(name, x - 20, y, mochi.canvas.width + 40, mochi.canvas.height);
+        };
+        mochi.length = 0;
+        await until(() => mochi.move === 'bedtime' && mochi.t > 0.45, 3);
+        await picture('night-1-bed');
+        await until(() => mochi.t > 2.8, 3);
+        await picture('night-2-yawn');
+        check('goes to bed at night', await until(() => mochi.move === 'night', 6), mochi.move);
+        await sleep(3);
+        check('has a bed and a blanket', mochi.pose.bed === 1 && mochi.pose.cover === 1);
+        await picture('night-3-asleep');
+        e._mumbleAt = 0;
+        check('mumbles while asleep', await until(() => mochi.bubble.visible && mochi.bubble.text.includes('…'), 2), mochi.bubble.text);
+        await picture('night-4-mumble');
+        await this.mouse.tap(mochi);
+        check('a tap wakes Mochi', mochi.move === 'hop', mochi.move);
+        check('and the bed goes away', await until(() => mochi.pose.bed === 0, 2));
+        this.mouse.move(...this._corner());
+        await until(() => mochi.move !== 'hop', 4);
+        mochi.length = 0;
+        await sleep(1);
+        check('and Mochi stays up for a while', !['bedtime', 'night'].includes(mochi.move), mochi.move);
+        await this._reset('idle');
+        e._awakeUntil = 0;
+        mochi.length = 0;
+        check('then goes back to bed', await until(() => mochi.move === 'night', 6), mochi.move);
+        command('sleep', hour(3), hour(4));
+        check('wakes up in the morning', await until(() => mochi.move === 'morning', 5), mochi.move);
+        await sleep(0.8);
+        await picture('night-5-morning');
+        command('sleep', 'off');
+        check('mochi sleep off means no bedtime', await until(() => e.config.night === null, 5));
+    }
+
+    async _colors() {
+        const mochi = await this._reset('idle');
+        const colors = {
+            pink: '#f59ab5', peach: '#f7b78b', yellow: '#f4cf5d', mint: '#86d3ae', blue: '#7fb6ea',
+            lavender: '#b39be6', cream: '#f3e3cd', gray: '#a9adb8', '#101030': null, coral: '#e07f5e',
+        };
+        for (const [name, hex] of Object.entries(colors)) {
+            Gio.Subprocess.new([`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'color', name], Gio.SubprocessFlags.NONE);
+            await sleep(1.5);
+            const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
+            const {width, height} = mochi.canvas;
+            await screenshot(`color-${name.replace('#', '')}`, x, y, width, height);
+            if (!hex)
+                continue;
+            // The belly, below the mouth.
+            const {red, green, blue} = await colorAt(x + width / 2, y + height * 0.8);
+            const off = [red, green, blue].map((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)));
+            check(`mochi color ${name} shows on screen`, Math.max(...off) < 8, `${red} ${green} ${blue}`);
+        }
     }
 
     async _overview() {

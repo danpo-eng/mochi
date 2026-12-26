@@ -17,8 +17,8 @@ check() {
 
 # A local copy of what GitHub serves.
 site=$(mktemp -d)
-cp "$root/install.sh" "$root/uninstall.sh" "$site"
-tar -czf "$site/mochi.tar.gz" -C "$(dirname "$root")" "$(basename "$root")/extension"
+cp "$root/install.sh" "$site"
+tar -czf "$site/mochi.tar.gz" -C "$(dirname "$root")" "$(basename "$root")/extension" "$(basename "$root")/mochi"
 python3 -u -m http.server --bind 127.0.0.1 --directory "$site" 0 > "$site/server.log" 2>&1 &
 server=$!
 home=$(make_home)
@@ -43,6 +43,7 @@ touch "$target/from-an-old-version.js"
 piped install.sh > /dev/null
 check "an update replaces the old files" test ! -e "$target/from-an-old-version.js"
 play "$home" "$out/after-update" firstLogin,liveUninstall 120 --virtual-monitor 1280x800
+check "uninstalling removes the command" test ! -e "$home/.local/bin/mochi"
 check "uninstalling removes the files" test ! -e "$target"
 check "uninstalling cleans the enabled list" test "$(enabled)" = "['mochi-test@local']"
 check "nothing named Mochi is left" test -z "$(find "$home" -path "$home/run" -prune -o -name '*mochi@*' -print)"

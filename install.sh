@@ -17,6 +17,10 @@ fetch() {
     fi
 }
 
+setting_names() {
+    grep -oE '^export const [A-Z_]+' "$1" || true
+}
+
 main() {
     [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi is installed for one user."
 
@@ -24,7 +28,7 @@ main() {
     archive=${MOCHI_ARCHIVE:-https://github.com/danpo-eng/mochi/archive/refs/heads/main.tar.gz}
     source_dir=
     if [[ -f ${BASH_SOURCE[0]:-} ]]; then
-        source_dir=$(dirname "${BASH_SOURCE[0]}")/extension
+        source_dir=$(dirname "${BASH_SOURCE[0]}")
     fi
     target=${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid
 
@@ -33,20 +37,40 @@ main() {
     fi
 
     # Without a local copy, as in "curl ... | bash", download one.
-    if [[ ! -f $source_dir/metadata.json ]]; then
+    if [[ -z $source_dir || ! -f $source_dir/extension/metadata.json ]]; then
         download=$(mktemp -d)
         trap 'rm -rf "$download"' EXIT
         fetch "$archive" | tar -xz -C "$download" --strip-components=1
-        source_dir=$download/extension
+        source_dir=$download
     fi
 
     version=$(gnome-shell --version | grep -oE '[0-9]+' | head -n1)
-    grep -q "\"$version\"" "$source_dir/metadata.json" ||
+    grep -q "\"$version\"" "$source_dir/extension/metadata.json" ||
         fail "Mochi has not been tested on GNOME $version. See the README for supported versions."
 
+    # Keep the user's settings, unless this version has different ones.
+    settings=
+    if [[ -f $target/settings.js ]]; then
+        if [[ $(setting_names "$target/settings.js") == "$(setting_names "$source_dir/extension/settings.js")" ]]; then
+            settings=$(<"$target/settings.js")
+        else
+            echo "Mochi's settings changed in this version, so they are back to the defaults."
+        fi
+    fi
     rm -rf "$target"
     mkdir -p "$target"
-    cp "$source_dir"/* "$target"/
+    cp "$source_dir"/extension/* "$target"/
+    [[ -z $settings ]] || printf '%s\n' "$settings" > "$target/settings.js"
+
+    command_file=$HOME/.local/bin/mochi
+    if [[ -e $command_file ]] && ! grep -q "$uuid" "$command_file"; then
+        echo "Another program is already called mochi, so the mochi command was not added."
+    else
+        mkdir -p "$HOME/.local/bin"
+        # "mochi update" may be running from this file, so replace it instead of writing into it.
+        rm -f "$command_file"
+        cp "$source_dir/mochi" "$command_file"
+    fi
 
     # A running GNOME does not know a new extension yet, so edit its lists directly.
     enabled=$(gsettings get org.gnome.shell enabled-extensions)

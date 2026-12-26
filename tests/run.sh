@@ -25,7 +25,7 @@ run() {
 if [[ -n ${MOCHI_TEST_SUITES:-} ]]; then
     run custom "$MOCHI_TEST_SUITES" "${MOCHI_TEST_LIMIT:-3600}" --virtual-monitor 1280x800
 else
-    run main moves,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
+    run main night,wishes,colors,moves,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
     run small mousePlay,temper,bubbles 300 --virtual-monitor 1024x600
     run large mousePlay,temper,scaling 300 --virtual-monitor 3840x2160
     run monitors monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080
