@@ -8,6 +8,8 @@ make_home() {
     # Tests may run at night, when Mochi would be asleep.
     mkdir -p "$home/.config/mochi"
     echo off > "$home/.config/mochi/sleep"
+    # Mochi has met this user before, so there are no first-time hints.
+    echo yes > "$home/.config/mochi/met"
     cp -r "$root/tests/driver" "$home/.local/share/gnome-shell/extensions/mochi-test@local"
     cat > "$home/.config/glib-2.0/settings/keyfile" <<K
 [org/gnome/shell]

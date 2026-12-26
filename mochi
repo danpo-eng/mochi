@@ -20,9 +20,10 @@ Usage: mochi COMMAND
   stop        hide Mochi
   play NAME   ask Mochi to do something, for example: mochi play dance
   color NAME  change Mochi's color, for example: mochi color mint
+  wear NAME   dress Mochi up, for example: mochi wear beanie
   sleep 23:00 7:00
               set when Mochi goes to bed and wakes up (or: mochi sleep off)
-  settings    change the size, outfit, phrases and how often things happen
+  settings    change the size, phrases and how often things happen
   update      get the newest version and keep your settings
   uninstall   remove Mochi
 HELP
@@ -56,6 +57,23 @@ color() {
         echo "$hex" > "$config/color"
     fi
     echo "Mochi is now $name!"
+}
+
+wear() {
+    local name=${1:-}
+    case $name in
+        none) rm -f "$config/wear" && echo "Mochi is just Mochi again." ;;
+        beanie | flower | party | phones)
+            [[ -d $folder ]] || fail "Mochi is not installed."
+            mkdir -p "$config"
+            echo "$name" > "$config/wear"
+            echo "Looking good, Mochi!"
+            ;;
+        *)
+            echo "Mochi can wear: beanie, flower, party, phones, none"
+            [[ -z $name ]] || exit 2
+            ;;
+    esac
 }
 
 play() {
@@ -155,6 +173,7 @@ main() {
             echo "Mochi is hiding. Bring Mochi back with: mochi start"
             ;;
         play) play "${2:-}" ;;
+        wear) wear "${2:-}" ;;
         color) color "${2:-}" ;;
         sleep) sleep_times "${@:2}" ;;
         settings | update | uninstall) "$1" ;;

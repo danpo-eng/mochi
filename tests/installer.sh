@@ -83,6 +83,10 @@ for bad in "25:00 7:00" "7:00 7:00" "late early" "22:30"; do
 done
 output=$("$HOME/.local/bin/mochi" sleep)
 check "mochi sleep shows the times" says "22:30 8:00"
+"$HOME/.local/bin/mochi" wear party > /dev/null
+check "mochi wear saves the outfit" grep -qx party "$XDG_CONFIG_HOME/mochi/wear"
+"$HOME/.local/bin/mochi" wear none > /dev/null
+check "mochi wear none takes it off" test ! -e "$XDG_CONFIG_HOME/mochi/wear"
 output=$("$HOME/.local/bin/mochi" play)
 check "mochi play lists the choices" says "dance, hug"
 output=$("$HOME/.local/bin/mochi" play chess 2>&1)

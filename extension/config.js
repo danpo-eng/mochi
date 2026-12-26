@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
-import {setMochiColor} from './draw.js';
+import {setMochiColor, setMochiOutfit} from './draw.js';
 
 // The "mochi" command writes these small files. Watching them means no logging out after a change.
 const FOLDER = GLib.build_filenamev([GLib.get_user_config_dir(), 'mochi']);
@@ -25,6 +25,11 @@ function parseNight(text) {
     return {from: h1 * 60 + m1, to: h2 * 60 + m2};
 }
 
+function isNewYear() {
+    const now = new Date();
+    return now.getMonth() === 11 && now.getDate() === 31 || now.getMonth() === 0 && now.getDate() === 1;
+}
+
 export class Config {
     constructor(onChange, onPlay) {
         this._onChange = onChange;
@@ -44,6 +49,7 @@ export class Config {
     _load() {
         const color = read('color');
         setMochiColor(/^#[0-9a-f]{6}$/i.test(color) ? color : null);
+        setMochiOutfit(read('wear') || (isNewYear() ? 'party' : 'none'));
         this.night = parseNight(read('sleep') || NIGHT);
         this._onChange();
     }
@@ -54,6 +60,15 @@ export class Config {
         if (wish)
             GLib.unlink(GLib.build_filenamev([FOLDER, 'play']));
         return wish;
+    }
+
+    // The first time ever, Mochi shows how to play.
+    get isNew() {
+        return !read('met');
+    }
+
+    remember() {
+        GLib.file_set_contents(GLib.build_filenamev([FOLDER, 'met']), 'yes');
     }
 
     get isNight() {

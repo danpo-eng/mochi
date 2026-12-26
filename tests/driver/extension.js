@@ -235,6 +235,64 @@ export default class MochiTest extends Extension {
         check('leaves the running desktop when uninstalled', await until(() => !this.extension?.mochi, 10));
     }
 
+    async _friendly() {
+        const {extension: e} = this;
+        const says = text => until(() => this.mochi.bubble.visible && this.mochi.bubble.text.includes(text), 4);
+        let mochi = await this._reset('idle');
+        e._hint = 0;
+        e._hintAt = 0;
+        const {clock} = e;
+        e.clock = 5;
+        check('a new user is told to tap', await says('Tap me'), mochi.bubble.text);
+        await this.mouse.tap(mochi);
+        e._hintAt = 0;
+        check('and then to throw', await says('throw me'), mochi.bubble.text);
+        await this.mouse.throw(mochi, 60, -120);
+        check('and then the lesson is over', await until(() => e._hint === 2, 3));
+        e.clock = Math.max(clock, e.clock);
+        this.mouse.move(...this._corner());
+
+        mochi = await this._reset('sit');
+        const {batteryEvent} = await import(`file://${Main.extensionManager.lookup(UUID).path}/battery.js`);
+        const at = (state, percent, present = true) => ({state, percent, present});
+        check('notices the charger', batteryEvent(at(2, 50), at(1, 50)) === 'plugged');
+        check('notices a low battery once', batteryEvent(at(2, 16), at(2, 15)) === 'low' && !batteryEvent(at(2, 15), at(2, 14)));
+        check('ignores a computer without a battery', !batteryEvent(at(2, 16, false), at(2, 5, false)));
+        e._feel('low');
+        check('asks for the charger', await says('plug us in'));
+        mochi = await this._reset('sit');
+        e._feel('plugged');
+        check('enjoys the charger', mochi.move === 'pet', mochi.move);
+
+        mochi = await this._reset('sit');
+        e._year--;
+        check('celebrates the new year', await until(() => mochi.move === 'party' && mochi.bubble.text.startsWith('Happy 2'), 4), mochi.bubble.text);
+        await sleep(0.3);
+        const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
+        await screenshot('new-year', x - 20, y - 30, mochi.canvas.width + 40, mochi.canvas.height + 30);
+
+        mochi = await this._reset('sit');
+        const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        settings.set_boolean('show-banners', false);
+        await sleep(0.3);
+        let started = 0;
+        const start = e.start;
+        e.start = () => started++;
+        for (const name of Object.keys(e.due))
+            e.due[name] = 0;
+        for (let i = 0; i < 20; i++)
+            e._choose();
+        check('Do Not Disturb keeps pestering and friends away', started === 0, started);
+        settings.set_boolean('show-banners', true);
+        await sleep(0.3);
+        await this._reset('idle');
+        e._choose();
+        check('and they come back afterwards', started === 1, started);
+        e.start = start;
+        for (const name of Object.keys(e.due))
+            e._plan(name);
+    }
+
     async _wishes() {
         const {extension: e} = this;
         const {TRICKS} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);

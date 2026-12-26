@@ -6,7 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ABOVE, BELOW, HALF, drawCharacter} from './draw.js';
 import {MOVES, basePose, between, clamp, pick} from './moves.js';
-import {BODY_WIDTH, HARD_THROW, NAME, OUTFIT, PHRASES, SULK_SECONDS} from './settings.js';
+import {BODY_WIDTH, HARD_THROW, NAME, PHRASES, SULK_SECONDS} from './settings.js';
 
 export const S = BODY_WIDTH / 100;
 const GRAVITY = 1700;
@@ -99,7 +99,7 @@ export class Character {
             const seen = this.particles.map(q => ({
                 ...q, x: (q.x - this.x) / S, y: (this.h - q.h) / S + this.pose.y,
             }));
-            drawCharacter(cr, width, this.who, this.pose, this.guest ? 'none' : OUTFIT, seen);
+            drawCharacter(cr, width, this.who, this.pose, seen);
             cr.$dispose();
         });
 
@@ -394,6 +394,7 @@ export class Character {
     _letGo() {
         this.held = false;
         this.air = true;
+        this.onDrop?.();
         this._crashed = this._splat = false;
         this._spinRate = 0;
         if (!this.guest && Math.hypot(this._vx, this._vh) > HARD_THROW) {

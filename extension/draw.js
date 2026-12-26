@@ -36,6 +36,10 @@ function mix(a, b, k) {
     const from = rgb(a), to = rgb(b);
     return `#${from.map((v, i) => round(lerp(v, to[i], k) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
+let mochiOutfit = 'none';
+export function setMochiOutfit(name) {
+    mochiOutfit = name in WEAR ? name : 'none';
+}
 // Null goes back to coral.
 export function setMochiColor(hex) {
     if (!hex) {
@@ -624,7 +628,7 @@ function bedFront(p) {
         box(x, -15, 9, 15, 3, WOOD[0]);
 }
 
-export function drawCharacter(context, width, who, p, wear, particles) {
+export function drawCharacter(context, width, who, p, particles) {
     begin(context, width, HALF, ABOVE);
     [BODY, LIGHT, SHADE] = who === 'mochi' ? mochiTones : CORAL;
     if (p.shadow > 0)
@@ -650,7 +654,7 @@ export function drawCharacter(context, width, who, p, wear, particles) {
     cr.translate(0, p.sit ? 9 : 0);
     const anchors = CAST[who](p);
     if (p.prop !== 'sleep')
-        (WEAR[wear] ?? WEAR.none)(anchors, p.t);
+        WEAR[who === 'mochi' ? mochiOutfit : 'none'](anchors, p.t);
     cr.restore();
     if (p.sit && anchors.feet)
         soles(anchors.feet, p);

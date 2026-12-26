@@ -641,7 +641,7 @@ export const MOVES = {
         tick(b, t) {
             if (t > 0.9)
                 b.once(() => {
-                    b.say('Hooray for you!', 2);
+                    b.say(b.cheer ?? 'Hooray for you!', 2);
                     for (let i = 0; i < 60; i++)
                         b.puff('conf', 58, -72, between(-170, 45), between(-190, -30), {c: pick(FUN), g: 130, s: between(2.5, 4.5), life: between(1.5, 2.3), drag: 1.2});
                 });

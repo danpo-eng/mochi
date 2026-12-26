@@ -25,6 +25,7 @@ home=$(make_home)
 trap 'kill $server; rm -rf "$site" "$home" 2>/dev/null' EXIT
 until address=$(grep -oE 'http://[0-9.:]+' "$site/server.log"); do sleep 0.2; done
 
+rm "$home/.config/mochi/met"
 target=$home/.local/share/gnome-shell/extensions/mochi@desktop-pet
 piped() {
     as_user "$home" MOCHI_ARCHIVE="$address/mochi.tar.gz" dbus-run-session -- \
@@ -41,6 +42,7 @@ play "$home" "$out/first-login" firstLogin 120 --virtual-monitor 1280x800
 echo "// changed by the user" >> "$target/settings.js"
 touch "$target/from-an-old-version.js"
 piped install.sh > /dev/null
+check "Mochi remembers meeting the user" test -s "$home/.config/mochi/met"
 check "an update replaces the old files" test ! -e "$target/from-an-old-version.js"
 play "$home" "$out/after-update" firstLogin,liveUninstall 120 --virtual-monitor 1280x800
 check "uninstalling removes the command" test ! -e "$home/.local/bin/mochi"

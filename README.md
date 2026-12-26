@@ -26,8 +26,9 @@ Then log out and back in. Do not use `sudo`.
 | `mochi stop` | Hide Mochi |
 | `mochi play dance` | Ask Mochi to do something. `mochi play` lists everything |
 | `mochi color mint` | Change Mochi's color. `mochi color` lists them all |
+| `mochi wear beanie` | Dress Mochi up. `mochi wear` lists the outfits |
 | `mochi sleep 23:00 7:00` | Set when Mochi goes to bed and wakes up. `mochi sleep off` turns this off |
-| `mochi settings` | Change the size, outfit, phrases and how often things happen |
+| `mochi settings` | Change the size, phrases and how often things happen |
 | `mochi update` | Get the newest version and keep your settings |
 | `mochi uninstall` | Remove Mochi |
 

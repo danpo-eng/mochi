@@ -1,10 +1,12 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Character, bounds, greeting} from './character.js';
+import {Battery} from './battery.js';
 import {Config} from './config.js';
 import {TRICKS, between, clamp, pick} from './moves.js';
 import {Camp, Visit} from './shows.js';
@@ -17,6 +19,9 @@ const PAUSED_MS = 500;
 const STAY_UP_MINUTES = 15; // after being woken at night
 const MUMBLE_MINUTES = [3, 8];
 const MUMBLES = ['mmm… cookies…', 'five more minutes…', 'no, YOU are squishy…', 'wait for me, Pinch…', 'so many marshmallows…'];
+const HINTS = ['I\'m Mochi! Tap me!', 'Hehe! Now pick me up and throw me!'];
+const HINT_SECONDS = 12;
+const HINT_LIMIT = 50; // seconds, then Mochi stops teaching
 const EVENTS = {pester: PESTER_MINUTES, visit: VISIT_MINUTES, camp: CAMP_MINUTES};
 
 function weighted(table) {
@@ -47,7 +52,17 @@ export default class MochiExtension extends Extension {
         this.mochi = new Character('mochi', (left + right) / 2, () => this._choose());
         this.config = new Config(() => this.mochi.canvas.queue_repaint(), name => this._grant(name));
         this._awakeUntil = 0;
-        this.mochi.onTouch = () => (this._awakeUntil = this.clock + STAY_UP_MINUTES * 60);
+        this.mochi.onTouch = () => {
+            this._awakeUntil = this.clock + STAY_UP_MINUTES * 60;
+            if (this._hint === 0)
+                this._nextHint(3);
+        };
+        this.mochi.onDrop = () => this._hint === 1 && this._nextHint(4);
+        this._hint = this.config.isNew ? 0 : HINTS.length;
+        this._hintAt = 5;
+        this._year = new Date().getFullYear();
+        this._notifications = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        this.battery = new Battery(event => this._feel(event));
         this.mochi.onAsk = () => this.show || this.trick();
         this.mochi.play('wave');
         this.mochi.say(greeting(), 4);
@@ -60,6 +75,9 @@ export default class MochiExtension extends Extension {
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = null;
+        this.battery.destroy();
+        this.battery = null;
+        this._notifications = null;
         this.config.destroy();
         this.config = null;
         this.show?.destroy();
@@ -78,6 +96,49 @@ export default class MochiExtension extends Extension {
     trick(name = pick(TRICKS.filter(k => k !== this._lastTrick))) {
         this._lastTrick = name;
         this.mochi.trick(name);
+    }
+
+    _nextHint(wait) {
+        this._hint++;
+        this._hintAt = this.clock + wait;
+        if (this._hint === HINTS.length)
+            this.config.remember();
+    }
+
+    _teach() {
+        if (this.clock > HINT_LIMIT) {
+            this._hint = HINTS.length;
+            this.config.remember();
+        } else if (this.clock > this._hintAt && this.mochi.canAct) {
+            this._hintAt = this.clock + HINT_SECONDS;
+            this.mochi.say(HINTS[this._hint], 3.5);
+        }
+    }
+
+    // Do Not Disturb also counts for Mochi: no pestering, no visitors, no small talk.
+    get _quiet() {
+        return !this._notifications.get_boolean('show-banners');
+    }
+
+    _feel(battery) {
+        if (this.show || this._quiet || this.mochi.angry || !this.mochi.canAct || this.mochi.move === 'night')
+            return;
+        if (battery === 'plugged') {
+            this.mochi.play('pet');
+            this.mochi.say(pick(['Mmm, electricity!', 'Yum! Thank you!']), 3);
+        } else {
+            this.mochi.play('sit');
+            this.mochi.say('My battery is low… can you plug us in?', 6);
+        }
+    }
+
+    _celebrate() {
+        this._year = new Date().getFullYear();
+        this._awakeUntil = this.clock + STAY_UP_MINUTES * 60;
+        if (this.show || !this.mochi.canAct)
+            return;
+        this.mochi.cheer = `Happy ${this._year}!`;
+        this.trick('party');
     }
 
     // Asked for from the terminal.
@@ -104,8 +165,11 @@ export default class MochiExtension extends Extension {
             this._mumbleAt = this.clock + between(...MUMBLE_MINUTES) * 60;
             return this.mochi.play('bedtime');
         }
+        if (this._hint < HINTS.length)
+            return this.mochi.play('idle');
+        const quiet = this._quiet;
         const event = Object.keys(EVENTS).find(name => this.clock > this.due[name]);
-        if (event && pointerIsFree()) {
+        if (event && !quiet && pointerIsFree()) {
             this._plan(event);
             return this.start(event);
         }
@@ -119,13 +183,13 @@ export default class MochiExtension extends Extension {
             this.trick();
         } else {
             this.mochi.play(habit);
-            if (habit !== 'yawn' && Math.random() < 0.15)
+            if (habit !== 'yawn' && !quiet && Math.random() < 0.15)
                 this.mochi.say(pick(PHRASES), 4);
         }
     }
 
     _shouldSleep() {
-        return this.config.isNight && this.clock >= this._awakeUntil;
+        return this.config.isNight && this._hint === HINTS.length && this.clock >= this._awakeUntil;
     }
 
     _sleepStep() {
@@ -166,6 +230,10 @@ export default class MochiExtension extends Extension {
         this.mochi.tick(dt, this.clock);
         if (this.mochi.move === 'night')
             this._sleepStep();
+        if (this._hint < HINTS.length)
+            this._teach();
+        if (new Date().getFullYear() !== this._year)
+            this._celebrate();
         this.show?.tick(dt);
         if (this.show?.done) {
             this.show.destroy();
