@@ -36,12 +36,12 @@ export class Config {
         this._onPlay = onPlay;
         GLib.mkdir_with_parents(FOLDER, 0o755);
         this._watch(() => {
-            this._load();
+            this.load();
             const wish = this._takeWish();
             if (wish)
                 this._onPlay(wish);
         });
-        this._load();
+        this.load();
         this._takeWish(); // Too late for one from before Mochi was here.
     }
 
@@ -55,7 +55,7 @@ export class Config {
         }
     }
 
-    _load() {
+    load() {
         const color = read('color');
         setMochiColor(/^#[0-9a-f]{6}$/i.test(color) ? color : null);
         setMochiOutfit(read('wear') || (isNewYear() ? 'party' : 'none'));
@@ -77,7 +77,12 @@ export class Config {
     }
 
     remember() {
-        GLib.file_set_contents(GLib.build_filenamev([FOLDER, 'met']), 'yes');
+        try {
+            GLib.file_set_contents(GLib.build_filenamev([FOLDER, 'met']), 'yes');
+        } catch (error) {
+            // On a full disk Mochi says hello as if you were new next time.
+            console.warn(`Mochi cannot remember you: ${error.message}`);
+        }
     }
 
     get isNight() {

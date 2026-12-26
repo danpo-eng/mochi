@@ -294,6 +294,29 @@ export default class MochiTest extends Extension {
         const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
         await screenshot('new-year', x - 20, y - 30, mochi.canvas.width + 40, mochi.canvas.height + 30);
 
+        this.mochi.play('party');
+        check('says it once', !mochi.cheer);
+        const {load} = e.config;
+        let loaded = 0;
+        e.config.load = () => loaded++;
+        e._day = 0;
+        check('looks for a new outfit on a new day', await until(() => loaded === 1, 2));
+        e.config.load = load;
+
+        const met = Gio.File.new_for_path(`${GLib.get_user_config_dir()}/mochi/met`);
+        if (met.query_exists(null))
+            met.delete(null);
+        met.make_directory(null); // Saving a file here now fails.
+        let error = null;
+        try {
+            e.config.remember();
+        } catch (e2) {
+            error = e2;
+        }
+        check('keeps going when nothing can be saved', !error, error ?? '');
+        met.delete(null);
+        e.config.remember();
+
         mochi = await this._reset('sit');
         const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         settings.set_boolean('show-banners', false);
@@ -303,8 +326,14 @@ export default class MochiTest extends Extension {
         e.start = () => started++;
         for (const name of Object.keys(e.due))
             e.due[name] = 0;
-        for (let i = 0; i < 20; i++)
+        const {TRICKS} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
+        const loud = new Set();
+        for (let i = 0; i < 100; i++) {
             e._choose();
+            if (mochi.move === 'fly' || TRICKS.includes(mochi.move))
+                loud.add(mochi.move);
+        }
+        check('Do Not Disturb keeps Mochi calm', loud.size === 0, [...loud]);
         check('Do Not Disturb keeps pestering and friends away', started === 0, started);
         settings.set_boolean('show-banners', true);
         await sleep(0.3);
@@ -326,9 +355,17 @@ export default class MochiTest extends Extension {
         check('mochi play knows every trick', !missing.length && !unknown.length, `${missing} ${unknown}`);
         const ask = name => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'play', name], Gio.SubprocessFlags.NONE);
+        const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
+        const bedtime = times => GLib.file_set_contents(`${GLib.get_user_config_dir()}/mochi/sleep`, times);
+        bedtime(`${hour(-1)} ${hour(2)}`);
+        await until(() => e.config.isNight, 5);
+        e._awakeUntil = 0;
         const mochi = await this._reset('night');
+        check('Mochi is asleep', mochi.move === 'night', mochi.move);
         ask('dance');
         check('mochi play dance wakes Mochi to dance', await until(() => mochi.move === 'dance', 5), mochi.move);
+        bedtime('off');
+        await until(() => !e.config.night, 5);
         await this._reset('idle');
         ask('camp');
         check('mochi play camp starts camping', await until(() => e.show?.phase, 5));

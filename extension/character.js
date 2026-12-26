@@ -183,6 +183,7 @@ export class Character {
         this.length = name === 'sulk' ? SULK_SECONDS : between(...move.time);
         this._told = false;
         this._gate = Infinity;
+        this.cheer = null;
         move.start?.(this);
     }
 

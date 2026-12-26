@@ -9,7 +9,7 @@ failed=0
 expect() {
     local want=$1 got
     shift
-    got=$(printf '%s\n' "$@" | tests/pick.sh -)
+    got=$(printf '%s\n' "$@" | head -c -1 | tests/pick.sh -)
     if [[ $got == "$want" ]]; then
         echo "PASS $* needs $want"
     else

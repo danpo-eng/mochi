@@ -61,6 +61,7 @@ export default class MochiExtension extends Extension {
         this._hint = this.config.isNew ? 0 : HINTS.length;
         this._hintAt = 5;
         this._year = new Date().getFullYear();
+        this._day = new Date().getDate();
         this._notifications = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this.battery = new Battery(event => this._feel(event));
         this.mochi.onAsk = () => this.show || this.trick();
@@ -141,10 +142,10 @@ export default class MochiExtension extends Extension {
     _celebrate() {
         this._year = new Date().getFullYear();
         this._awakeUntil = this.clock + STAY_UP_MINUTES * 60;
-        if (this.show || !this.mochi.canAct)
+        if (this.show || this._quiet || !this.mochi.canAct)
             return;
-        this.mochi.cheer = `Happy ${this._year}!`;
         this.trick('party');
+        this.mochi.cheer = `Happy ${this._year}!`;
     }
 
     // Asked for from the terminal.
@@ -179,7 +180,9 @@ export default class MochiExtension extends Extension {
             this._plan(event);
             return this.start(event);
         }
-        const habit = weighted(HABITS);
+        let habit = weighted(HABITS);
+        if (quiet && ['fly', 'trick'].includes(habit))
+            habit = 'sit';
         const {left, right} = bounds();
         if (habit === 'walk') {
             this.mochi.goTo(between(left, right));
@@ -203,7 +206,8 @@ export default class MochiExtension extends Extension {
             this.mochi.play('morning');
         } else if (this.clock > this._mumbleAt) {
             this._mumbleAt = this.clock + between(...MUMBLE_MINUTES) * 60;
-            this.mochi.say(pick([...MUMBLES, `mmm… ${new Date().getHours() % 12 || 12} o'clock…`]), 4);
+            if (!this._quiet)
+                this.mochi.say(pick([...MUMBLES, `mmm… ${new Date().getHours() % 12 || 12} o'clock…`]), 4);
         }
     }
 
@@ -238,7 +242,12 @@ export default class MochiExtension extends Extension {
             this._sleepStep();
         if (this._hint < HINTS.length)
             this._teach();
-        if (new Date().getFullYear() !== this._year)
+        const today = new Date();
+        if (today.getDate() !== this._day) {
+            this._day = today.getDate();
+            this.config.load(); // The New Year hat comes and goes with the date.
+        }
+        if (today.getFullYear() !== this._year)
             this._celebrate();
         this.show?.tick(dt);
         if (this.show?.done) {

@@ -18,7 +18,7 @@ changed_files() {
 }
 
 picked=
-while read -r file; do
+while read -r file || [[ -n $file ]]; do
     case $file in
         *.md | LICENSE | .gitignore | .github/ISSUE_TEMPLATE/*) ;;
         mochi) picked+=" installer wishes doctor" ;;

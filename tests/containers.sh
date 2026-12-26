@@ -21,8 +21,11 @@ for base in "$@"; do
     "$engine" run --name "$container" -e "MOCHI_TEST_SUITES=${MOCHI_TEST_SUITES:-}" "$container" || failed+=("$base")
     rm -rf "test-results/$name"
     mkdir -p "test-results/$name"
-    "$engine" cp "$container:/out/." "test-results/$name"
-    "$engine" rm "$container" > /dev/null
+    if "$engine" cp "$container:/out/." "test-results/$name"; then
+        "$engine" rm "$container" > /dev/null
+    else
+        failed+=("$base (could not copy the results, they are still in $container)")
+    fi
 done
 
 [[ ${#failed[@]} -gt 0 ]] || { echo "Passed everywhere."; exit 0; }

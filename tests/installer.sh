@@ -7,14 +7,13 @@ uuid=mochi@desktop-pet
 
 if [[ ${1:-} != inside ]]; then
     home=$(mktemp -d)
-    mkdir -m 700 "$home/run"
+    trap 'rm -rf "$home"' EXIT
+    mkdir -m 700 "$home/run" "$home/tmp"
     env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
         HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
-        XDG_CACHE_HOME="$home/.cache" XDG_RUNTIME_DIR="$home/run" GSETTINGS_BACKEND=keyfile \
+        XDG_CACHE_HOME="$home/.cache" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp" GSETTINGS_BACKEND=keyfile \
         dbus-run-session -- bash "$0" inside 2> >(grep -v '^dbus-daemon' >&2)
-    status=$?
-    rm -rf "$home"
-    exit $status
+    exit
 fi
 
 failed=0
@@ -59,6 +58,7 @@ echo 'export const GONE = 1;' >> "$target/settings.js"
 install
 check "settings from another version are replaced" installed
 check "and it says so" says "back to the defaults"
+check "and the old ones are kept" grep -q GONE "$XDG_CONFIG_HOME/mochi/settings.old.js"
 output=$("$HOME/.local/bin/mochi" 2>&1)
 check "mochi shows its commands" says "Usage: mochi"
 output=$("$HOME/.local/bin/mochi" dance 2>&1)
@@ -77,7 +77,7 @@ check "and changes nothing" grep -qx '#FF99cc' "$color"
 check "coral goes back to the usual color" test ! -e "$color"
 "$HOME/.local/bin/mochi" sleep 22:30 8:00 > /dev/null
 check "mochi sleep saves the times" grep -qx '22:30 8:00' "$XDG_CONFIG_HOME/mochi/sleep"
-for bad in "25:00 7:00" "7:00 7:00" "late early" "22:30"; do
+for bad in "25:00 7:00" "7:00 7:00" "7:00 07:00" "late early" "22:30"; do
     output=$("$HOME/.local/bin/mochi" sleep $bad 2>&1)
     check "mochi sleep refuses $bad" says "24-hour times"
 done
@@ -86,11 +86,13 @@ check "mochi sleep shows the times" says "22:30 8:00"
 "$HOME/.local/bin/mochi" wear party > /dev/null
 check "mochi wear saves the outfit" grep -qx party "$XDG_CONFIG_HOME/mochi/wear"
 "$HOME/.local/bin/mochi" wear none > /dev/null
-check "mochi wear none takes it off" test ! -e "$XDG_CONFIG_HOME/mochi/wear"
+check "mochi wear none also counts on New Year" grep -qx none "$XDG_CONFIG_HOME/mochi/wear"
 output=$("$HOME/.local/bin/mochi" play)
 check "mochi play lists the choices" says "dance, hug"
 output=$("$HOME/.local/bin/mochi" play chess 2>&1)
 check "mochi play refuses the unknown" says "Mochi can"
+output=$("$HOME/.local/bin/mochi" play "dance hug" 2>&1)
+check "mochi play takes one thing at a time" says "Mochi can"
 output=$("$HOME/.local/bin/mochi" start 2>&1)
 check "mochi start explains the first login" says "Log out and back in first"
 

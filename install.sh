@@ -54,7 +54,11 @@ main() {
         if [[ $(setting_names "$target/settings.js") == "$(setting_names "$source_dir/extension/settings.js")" ]]; then
             settings=$(<"$target/settings.js")
         else
+            old_settings=${XDG_CONFIG_HOME:-$HOME/.config}/mochi/settings.old.js
+            mkdir -p "$(dirname "$old_settings")"
+            cp "$target/settings.js" "$old_settings"
             echo "Mochi's settings changed in this version, so they are back to the defaults."
+            echo "Your old settings are in $old_settings"
         fi
     fi
     rm -rf "$target"

@@ -63,12 +63,11 @@ color() {
 wear() {
     local name=${1:-}
     case $name in
-        none) rm -f "$config/wear" && echo "Mochi is just Mochi again." ;;
-        beanie | flower | party | phones)
+        none | beanie | flower | party | phones)
             [[ -d $folder ]] || fail "Mochi is not installed."
             mkdir -p "$config"
             echo "$name" > "$config/wear"
-            echo "Looking good, Mochi!"
+            [[ $name == none ]] && echo "Mochi is just Mochi again." || echo "Looking good, Mochi!"
             ;;
         *)
             echo "Mochi can wear: beanie, flower, party, phones, none"
@@ -79,7 +78,7 @@ wear() {
 
 play() {
     local name=${1:-} things="dance hug kind joke juggle flip party balloon bubbles rainbow sneeze trip hang peek skate fly friends camp"
-    if [[ -z $name || " $things " != *" $name "* ]]; then
+    if [[ -z $name || $name == *" "* || " $things " != *" $name "* ]]; then
         echo "Mochi can: ${things// /, }"
         [[ -z $name ]] || exit 2
         return
@@ -103,7 +102,7 @@ sleep_times() {
         mkdir -p "$config"
         echo off > "$config/sleep"
         echo "Mochi has no bedtime now."
-    elif [[ $# -eq 2 && $1 =~ $time && $2 =~ $time && $1 != "$2" ]]; then
+    elif [[ $# -eq 2 && $1 =~ $time && $2 =~ $time && ${1#0} != "${2#0}" ]]; then
         mkdir -p "$config"
         echo "$1 $2" > "$config/sleep"
         echo "Mochi sleeps from $1 to $2. Tap to wake Mochi up."
@@ -166,8 +165,11 @@ hide_home() {
 # shown, because the rest of the log is private.
 recent_errors() {
     local shell source=(_COMM=gnome-shell)
+    # This session's GNOME, in case there are more.
     command -v journalctl >/dev/null || return 0
-    shell=$(pgrep -xo -u "$EUID" gnome-shell 2>/dev/null) && source=("_PID=$shell")
+    shell=$(gdbus call --session --timeout 5 --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.GetConnectionUnixProcessID org.gnome.Shell 2>/dev/null |
+        grep -oP 'uint32 \K[0-9]+') && source=("_PID=$shell")
     journalctl --user -b -o cat "${source[@]}" 2>/dev/null | awk '
         /mochi@desktop-pet/ || /Mochi cannot/ { if (error != "") print error; error = ""; print; next }
         { error = /JS ERROR/ ? $0 : "" }' | tail -n 12 | hide_home
