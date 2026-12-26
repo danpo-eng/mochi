@@ -2,38 +2,53 @@
 # Installs Mochi for the current user. Run it again to update.
 set -euo pipefail
 
-main() {
-    if [[ $EUID -eq 0 ]]; then
-        echo "Please run this without sudo: Mochi is installed for one user." >&2
-        exit 1
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+fetch() {
+    if command -v curl >/dev/null; then
+        curl -fsSL "$1"
+    elif command -v wget >/dev/null; then
+        wget -qO- "$1"
+    else
+        fail "Downloading Mochi needs curl or wget."
     fi
+}
+
+main() {
+    [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi is installed for one user."
 
     uuid=mochi@desktop-pet
-    repo=https://github.com/danpo-eng/mochi
-    source_dir=$(dirname "${BASH_SOURCE[0]:-/nowhere/install.sh}")/extension
+    archive=${MOCHI_ARCHIVE:-https://github.com/danpo-eng/mochi/archive/refs/heads/main.tar.gz}
+    source_dir=
+    if [[ -f ${BASH_SOURCE[0]:-} ]]; then
+        source_dir=$(dirname "${BASH_SOURCE[0]}")/extension
+    fi
     target=${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid
 
-    command -v gnome-shell >/dev/null || { echo "Mochi needs the GNOME desktop." >&2; exit 1; }
+    if ! command -v gnome-shell >/dev/null || ! command -v gsettings >/dev/null; then
+        fail "Mochi needs the GNOME desktop."
+    fi
 
     # Without a local copy, as in "curl ... | bash", download one.
     if [[ ! -f $source_dir/metadata.json ]]; then
         download=$(mktemp -d)
         trap 'rm -rf "$download"' EXIT
-        curl -fsSL "$repo/archive/refs/heads/main.tar.gz" | tar -xz -C "$download" --strip-components=1
+        fetch "$archive" | tar -xz -C "$download" --strip-components=1
         source_dir=$download/extension
     fi
 
     version=$(gnome-shell --version | grep -oE '[0-9]+' | head -n1)
-    if ! grep -q "\"$version\"" "$source_dir/metadata.json"; then
-        echo "Mochi has not been tested on GNOME $version. See the README for supported versions." >&2
-        exit 1
-    fi
+    grep -q "\"$version\"" "$source_dir/metadata.json" ||
+        fail "Mochi has not been tested on GNOME $version. See the README for supported versions."
 
     rm -rf "$target"
     mkdir -p "$target"
     cp "$source_dir"/* "$target"/
 
-    # A running GNOME does not know a new extension yet, so edit the enabled list directly.
+    # A running GNOME does not know a new extension yet, so edit its lists directly.
     enabled=$(gsettings get org.gnome.shell enabled-extensions)
     if [[ $enabled != *"'$uuid'"* ]]; then
         if [[ $enabled == *"'"* ]]; then
@@ -42,6 +57,14 @@ main() {
             enabled="['$uuid']"
         fi
         gsettings set org.gnome.shell enabled-extensions "$enabled"
+    fi
+    # Turning an extension off puts it on a second list, which wins over the first.
+    disabled=$(gsettings get org.gnome.shell disabled-extensions)
+    if [[ $disabled == *"'$uuid'"* ]]; then
+        disabled=${disabled//"'$uuid', "/}
+        disabled=${disabled//", '$uuid'"/}
+        disabled=${disabled//"'$uuid'"/}
+        gsettings set org.gnome.shell disabled-extensions "$disabled"
     fi
 
     echo "Mochi is installed. Log out and back in to meet Mochi."
