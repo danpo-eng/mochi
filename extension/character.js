@@ -54,6 +54,12 @@ function poseKey(p) {
     ].join();
 }
 
+// Adds an actor above the windows but below the overview, so it never covers the dock or search there.
+export function addToDesktop(actor) {
+    Main.layoutManager.addChrome(actor, {trackFullscreen: true});
+    Main.layoutManager.uiGroup.set_child_below_sibling(actor, Main.layoutManager.overviewGroup);
+}
+
 export class Character {
     // onFree is called whenever a move ends and somebody has to choose the next one.
     constructor(who, x, onFree) {
@@ -122,9 +128,8 @@ export class Character {
                 'padding: 6px 12px; font-weight: bold;',
             visible: false,
         });
-        Main.layoutManager.addChrome(this.canvas, {trackFullscreen: true});
-        Main.layoutManager.addChrome(this.hit, {trackFullscreen: true});
-        Main.layoutManager.addChrome(this.bubble, {trackFullscreen: true});
+        for (const actor of [this.canvas, this.hit, this.bubble])
+            addToDesktop(actor);
     }
 
     destroy() {

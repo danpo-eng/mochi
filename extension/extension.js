@@ -12,7 +12,7 @@ import {CAMP_MINUTES, HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './se
 const FAST_MS = 33;
 const CALM_MS = 100;
 const SLEEP_MS = 150;
-const PAUSED_MS = 1000;
+const PAUSED_MS = 500;
 const EVENTS = {pester: PESTER_MINUTES, visit: VISIT_MINUTES, camp: CAMP_MINUTES};
 
 function weighted(table) {
@@ -101,8 +101,8 @@ export default class MochiExtension extends Extension {
     _schedule(ms) {
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
             this._timer = null;
-            if (Main.layoutManager.primaryMonitor?.inFullscreen ?? true) {
-                // Everything is hidden, so nobody moves or talks over a film.
+            if (Main.overview.visible || (Main.layoutManager.primaryMonitor?.inFullscreen ?? true)) {
+                // Everything is hidden. GNOME logs in to the overview, so this also saves the greeting for later.
                 this._last = GLib.get_monotonic_time();
                 this._schedule(PAUSED_MS);
                 return GLib.SOURCE_REMOVE;
