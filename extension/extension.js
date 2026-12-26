@@ -64,6 +64,8 @@ export default class MochiExtension extends Extension {
         this._notifications = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this.battery = new Battery(event => this._feel(event));
         this.mochi.onAsk = () => this.show || this.trick();
+        // When GNOME shuts down it destroys Mochi without calling disable().
+        this.mochi.canvas.connect('destroy', () => this._stop());
         this.mochi.play('wave');
         this.mochi.say(greeting(), 4);
         this._last = GLib.get_monotonic_time();
@@ -72,9 +74,7 @@ export default class MochiExtension extends Extension {
     }
 
     disable() {
-        if (this._timer)
-            GLib.source_remove(this._timer);
-        this._timer = null;
+        this._stop();
         this.battery.destroy();
         this.battery = null;
         this._notifications = null;
@@ -84,6 +84,12 @@ export default class MochiExtension extends Extension {
         this.show = null;
         this.mochi.destroy();
         this.mochi = null;
+    }
+
+    _stop() {
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        this._timer = null;
     }
 
     start(name) {
