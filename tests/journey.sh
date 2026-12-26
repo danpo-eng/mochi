@@ -37,7 +37,7 @@ echo "== a new user on $(gnome-shell --version)"
 piped install.sh
 check "installs through a pipe" test -f "$target/extension.js"
 check "leaves no download behind" test -z "$(ls -A "$home" | grep -vE '^(run|\.config|\.local|\.cache)$')"
-play "$home" "$out/first-login" firstLogin 120 --virtual-monitor 1280x800
+play "$home" "$out/first-login" firstLogin,learned 150 --virtual-monitor 1280x800
 
 echo "// changed by the user" >> "$target/settings.js"
 touch "$target/from-an-old-version.js"

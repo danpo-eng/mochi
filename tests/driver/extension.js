@@ -235,6 +235,11 @@ export default class MochiTest extends Extension {
         check('leaves the running desktop when uninstalled', await until(() => !this.extension?.mochi, 10));
     }
 
+    // Nobody reacts to the hints, so Mochi gives up teaching after a while.
+    async _learned() {
+        check('stops teaching after a while', await until(() => this.extension.config.isNew === false, 40));
+    }
+
     async _friendly() {
         const {extension: e} = this;
         const says = text => until(() => this.mochi.bubble.visible && this.mochi.bubble.text.includes(text), 4);
@@ -325,6 +330,7 @@ export default class MochiTest extends Extension {
         const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
         await this._reset('idle');
         command('sleep', hour(-1), hour(2));
+        e._awakeUntil = 0; // Earlier tests may have kept Mochi up.
         check('mochi sleep is picked up', await until(() => e.config.isNight, 5));
         const picture = name => {
             const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
