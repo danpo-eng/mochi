@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests install.sh and uninstall.sh in throwaway homes. Set MOCHI_TEST_ONLINE=1 to test the download too.
+# Tests install.sh and the mochi command in throwaway homes. Set MOCHI_TEST_ONLINE=1 to test the download too.
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -93,6 +93,39 @@ output=$("$HOME/.local/bin/mochi" play chess 2>&1)
 check "mochi play refuses the unknown" says "Mochi can"
 output=$("$HOME/.local/bin/mochi" start 2>&1)
 check "mochi start explains the first login" says "Log out and back in first"
+
+fakes=$(mktemp -d)
+# doctor STATE LOG runs mochi doctor with a GNOME that gives these answers.
+doctor() {
+    cat > "$fakes/gdbus" <<F
+#!/bin/sh
+echo "({'state': <$1.0>, 'error': <'Error: no $HOME/thing'>},)"
+F
+    printf '#!/bin/sh\ncat <<"F"\n%s\nF\n' "$2" > "$fakes/journalctl"
+    chmod +x "$fakes"/*
+    output=$(PATH=$fakes:$PATH "$HOME/.local/bin/mochi" doctor 2>&1)
+}
+output=$("$HOME/.local/bin/mochi" doctor 2>&1)
+check "mochi doctor fails before the first login" test $? = 1
+check "and says to log in again" says "Fix: log out and back in"
+check "mochi doctor shows the system" says "GNOME:    $(gnome-shell --version | grep -oE '[0-9][0-9.]*')"
+doctor 1 "nothing special"
+check "mochi doctor is happy with a running Mochi" says "Mochi is healthy"
+doctor 3 ""
+check "mochi doctor shows why Mochi did not start" says "could not start: Error: no ~/thing"
+doctor 1 "private window title
+JS ERROR: TypeError: oops
+tick@file:///home/someone/.local/share/gnome-shell/extensions/$uuid/moves.js:1
+another secret"
+check "mochi doctor shows errors" says "JS ERROR: TypeError: oops"
+check "without the user's name" says "file://~/.local"
+check "or the rest of the log" test "$(grep -cE 'private|secret|someone' <<< "$output")" = 0
+gsettings set org.gnome.shell disable-user-extensions true
+doctor 1 ""
+check "mochi doctor notices when extensions are off" says "✗ Extensions are turned off"
+gsettings set org.gnome.shell disable-user-extensions false
+rm -r "$fakes"
+
 uninstall
 check "uninstall removes it" test ! -e "$target"
 check "uninstall removes the saved color" test ! -e "$XDG_CONFIG_HOME/mochi"

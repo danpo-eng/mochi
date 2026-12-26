@@ -20,8 +20,8 @@ changed_files() {
 picked=
 while read -r file; do
     case $file in
-        *.md | LICENSE | .gitignore) ;;
-        mochi) picked+=" installer wishes" ;;
+        *.md | LICENSE | .gitignore | .github/ISSUE_TEMPLATE/*) ;;
+        mochi) picked+=" installer wishes doctor" ;;
         install.sh | tests/installer.sh | tests/journey.sh) picked+=" installer" ;;
         extension/battery.js) picked+=" watchers friendly" ;;
         extension/config.js) picked+=" watchers friendly night wishes colors lifecycle" ;;

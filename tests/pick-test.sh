@@ -20,8 +20,9 @@ expect() {
 
 expect none README.md LICENSE
 expect installer install.sh README.md
-expect installer,wishes mochi
-expect friendly,installer,watchers,wishes extension/battery.js mochi
+expect none .github/ISSUE_TEMPLATE/bug.yml
+expect doctor,installer,wishes mochi
+expect doctor,friendly,installer,watchers,wishes extension/battery.js mochi
 expect all extension/extension.js
 expect all extension/something-new.js README.md
 expect all .github/workflows/test.yml

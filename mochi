@@ -24,6 +24,7 @@ Usage: mochi COMMAND
   sleep 23:00 7:00
               set when Mochi goes to bed and wakes up (or: mochi sleep off)
   settings    change the size, phrases and how often things happen
+  doctor      find out why Mochi is not working
   update      get the newest version and keep your settings
   uninstall   remove Mochi
 HELP
@@ -156,6 +157,108 @@ uninstall() {
     echo "Mochi has moved out. Bye bye!"
 }
 
+# Error messages can hold the name of the home folder, and people share this output.
+hide_home() {
+    sed -E -e "s#$HOME#~#g" -e 's#(/var)?/home/[^/ ]+#~#g'
+}
+
+# Mochi's errors since GNOME started. Only the line that names the error and Mochi's own lines are
+# shown, because the rest of the log is private.
+recent_errors() {
+    local shell source=(_COMM=gnome-shell)
+    command -v journalctl >/dev/null || return 0
+    shell=$(pgrep -xo -u "$EUID" gnome-shell 2>/dev/null) && source=("_PID=$shell")
+    journalctl --user -b -o cat "${source[@]}" 2>/dev/null | awk '
+        /mochi@desktop-pet/ || /Mochi cannot/ { if (error != "") print error; error = ""; print; next }
+        { error = /JS ERROR/ ? $0 : "" }' | tail -n 12 | hide_home
+}
+
+screens() {
+    local status list=
+    for status in /sys/class/drm/card*-*/status; do
+        [[ $(cat "$status" 2>/dev/null) == connected ]] || continue
+        list+=", $(head -n1 "${status%status}modes" 2>/dev/null)"
+    done
+    echo "${list:+${list#, }}"
+}
+
+graphics() {
+    local driver list=
+    for driver in /sys/class/drm/card[0-9]/device/driver; do
+        [[ -e $driver ]] && list+=", $(basename "$(readlink -f "$driver")")"
+    done
+    echo "${list:+${list#, }}"
+}
+
+doctor() {
+    local problems=0 version info state error errors
+    good() { echo "✓ $1"; }
+    bad() {
+        echo "✗ $1"
+        echo "  Fix: $2"
+        problems=$((problems + 1))
+    }
+
+    command -v gnome-shell >/dev/null || fail "Mochi needs the GNOME desktop."
+    version=$(gnome-shell --version | grep -oE '[0-9][0-9.]*' | head -n1)
+    if [[ ! -f $folder/metadata.json ]]; then
+        bad "Mochi is not installed" "use the install command in https://github.com/danpo-eng/mochi"
+    else
+        good "Mochi is installed"
+        if grep -q "\"${version%%.*}\"" "$folder/metadata.json"; then
+            good "Mochi supports GNOME ${version%%.*}"
+        else
+            bad "This Mochi does not know GNOME ${version%%.*}" "mochi update"
+        fi
+
+        if [[ $(gsettings get org.gnome.shell disable-user-extensions) == true ]]; then
+            bad "Extensions are turned off in GNOME" "gsettings set org.gnome.shell disable-user-extensions false"
+        else
+            good "GNOME allows extensions"
+        fi
+
+        info=$(gdbus call --session --timeout 5 --dest org.gnome.Shell --object-path /org/gnome/Shell \
+            --method org.gnome.Shell.Extensions.GetExtensionInfo "$uuid" 2>/dev/null) || info=
+        state=$(grep -oP "'state': <\K[0-9]+" <<< "$info") || state=
+        if [[ $(gsettings get org.gnome.shell enabled-extensions) != *"'$uuid'"* ||
+            $(gsettings get org.gnome.shell disabled-extensions) == *"'$uuid'"* ]]; then
+            bad "Mochi is turned off" "mochi start"
+        elif [[ -z $state ]]; then
+            bad "GNOME has not met Mochi yet" "log out and back in"
+        elif [[ $state == 1 ]]; then
+            good "Mochi is running"
+        elif [[ $state == 3 ]]; then
+            error=$(grep -oP "'error': <['\"]\K.*?(?=['\"]>)" <<< "$info" | hide_home) || error=
+            bad "Mochi could not start: ${error:-unknown error}" "mochi update, then log out and back in"
+        else
+            bad "Mochi is not running" "log out and back in"
+        fi
+
+        errors=$(recent_errors) || errors=
+        if [[ $errors == *"$uuid"* ]]; then
+            bad "Mochi had errors since you logged in" "mochi update, then log out and back in"
+        fi
+    fi
+    if [[ -e $HOME/.local/bin/mochi ]] && ! command -v mochi >/dev/null; then
+        echo "! Your terminal cannot find mochi by name. Use ~/.local/bin/mochi"
+    fi
+
+    echo
+    echo "Linux:    $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
+    echo "GNOME:    $version, ${XDG_SESSION_TYPE:-unknown session}"
+    echo "Screens:  $(screens)"
+    echo "Graphics: $(graphics)"
+    [[ -z ${errors:-} ]] || printf 'Log:\n%s\n' "$errors"
+    echo
+    if [[ $problems -eq 0 ]]; then
+        echo "Mochi is healthy! Mochi hides while the overview or a full-screen app is open."
+        echo "Still something wrong? Copy all of this to https://github.com/danpo-eng/mochi/issues"
+        return
+    fi
+    echo "If the fix does not help, copy all of this to https://github.com/danpo-eng/mochi/issues"
+    exit 1
+}
+
 main() {
     [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi belongs to one user."
     case ${1:-help} in
@@ -176,7 +279,7 @@ main() {
         wear) wear "${2:-}" ;;
         color) color "${2:-}" ;;
         sleep) sleep_times "${@:2}" ;;
-        settings | update | uninstall) "$1" ;;
+        settings | doctor | update | uninstall) "$1" ;;
         help | -h | --help) usage ;;
         *)
             usage >&2
