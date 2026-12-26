@@ -1,0 +1,19 @@
+name: Something is wrong with Mochi
+description: Tell us what happened
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did Mochi do, and what did you expect? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does Mochi's doctor say?
+      description: Run `mochi doctor` in a terminal and paste everything it prints.
+      render: text
+    validations:
+      required: true

@@ -24,12 +24,14 @@ const JOKES = [
     ['What do you call a sleeping dinosaur?', 'A dino-snore!'],
 ];
 
+const BED_HEIGHT = 12;
+
 export function basePose(t) {
     return {
         x: 0, y: 0, rot: 0, sx: 1, sy: 1 + sin(t * 2.6) * 0.018, grow: 1,
         aL: 0.12, aR: 0.12, reach: 1, step: null, dangle: 0, sit: false, kick: 0, wings: false, hang: false,
         eyes: 'open', mouth: 'smile', blush: 0.75, lx: 0, ly: 0, blink: false,
-        prop: null, dir: 1, rainbow: false, shadow: 1, t, at: 0, k: 0,
+        prop: null, dir: 1, rainbow: false, bed: 0, cover: 0, shadow: 1, t, at: 0, k: 0,
     };
 }
 
@@ -105,6 +107,49 @@ export const MOVES = {
         tick(b, t) {
             if (t > 1.2 && b.every(1.8))
                 b.puff('z', 40, -92, 9, -14, {s: between(10, 16), life: 3});
+        },
+    },
+    // At night Mochi pulls up a bed, hops in, yawns and gets tucked in until morning or a tap.
+    bedtime: {
+        time: [4.4, 4.4], next: 'night',
+        start(b) {
+            b.say(pick(['Bedtime. Good night!', 'So sleepy…', 'Night night!']), 2.6);
+        },
+        pose(p, t) {
+            if (t < 1.1) {
+                p.lx = 1;
+                p.aR = 0.45 + sin(t * 14) * 0.12;
+                p.rot = -0.05;
+            } else if (t < 1.7) {
+                const k = (t - 1.1) / 0.6;
+                p.y = BED_HEIGHT * k + 4 * 24 * k * (1 - k);
+                p.aL = p.aR = 0.8;
+                p.eyes = 'happy';
+            } else {
+                MOVES.yawn.pose(p, t, min(1, (t - 1.7) / 2.4));
+                p.y = BED_HEIGHT;
+            }
+        },
+    },
+    night: {
+        time: [1e6, 1e6], calm: true,
+        pose(p, t) {
+            MOVES.sleep.pose(p, t);
+            p.y = BED_HEIGHT;
+        },
+        tick(b, t) {
+            MOVES.sleep.tick(b, t);
+        },
+    },
+    morning: {
+        time: [2.6, 2.6],
+        start(b) {
+            b.say(pick(['Good morning!', 'Morning! I dreamed of cookies.', 'What a good sleep!']), 3);
+        },
+        pose(p, t) {
+            const k = clamp((t - 1.7) / 0.6, 0, 1);
+            MOVES.stretch.pose(p, t, min(1, t / 1.6));
+            p.y = BED_HEIGHT * (1 - k) + 4 * 20 * k * (1 - k);
         },
     },
     stretch: {
@@ -596,7 +641,7 @@ export const MOVES = {
         tick(b, t) {
             if (t > 0.9)
                 b.once(() => {
-                    b.say('Hooray for you!', 2);
+                    b.say(b.cheer ?? 'Hooray for you!', 2);
                     for (let i = 0; i < 60; i++)
                         b.puff('conf', 58, -72, between(-170, 45), between(-190, -30), {c: pick(FUN), g: 130, s: between(2.5, 4.5), life: between(1.5, 2.3), drag: 1.2});
                 });

@@ -2,38 +2,81 @@
 # Installs Mochi for the current user. Run it again to update.
 set -euo pipefail
 
-main() {
-    if [[ $EUID -eq 0 ]]; then
-        echo "Please run this without sudo: Mochi is installed for one user." >&2
-        exit 1
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+fetch() {
+    if command -v curl >/dev/null; then
+        curl -fsSL "$1"
+    elif command -v wget >/dev/null; then
+        wget -qO- "$1"
+    else
+        fail "Downloading Mochi needs curl or wget."
     fi
+}
+
+setting_names() {
+    grep -oE '^export const [A-Z_]+' "$1" || true
+}
+
+main() {
+    [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi is installed for one user."
 
     uuid=mochi@desktop-pet
-    repo=https://github.com/danpo-eng/mochi
-    source_dir=$(dirname "${BASH_SOURCE[0]:-/nowhere/install.sh}")/extension
+    archive=${MOCHI_ARCHIVE:-https://github.com/danpo-eng/mochi/archive/refs/heads/main.tar.gz}
+    source_dir=
+    if [[ -f ${BASH_SOURCE[0]:-} ]]; then
+        source_dir=$(dirname "${BASH_SOURCE[0]}")
+    fi
     target=${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid
 
-    command -v gnome-shell >/dev/null || { echo "Mochi needs the GNOME desktop." >&2; exit 1; }
+    if ! command -v gnome-shell >/dev/null || ! command -v gsettings >/dev/null; then
+        fail "Mochi needs the GNOME desktop."
+    fi
 
     # Without a local copy, as in "curl ... | bash", download one.
-    if [[ ! -f $source_dir/metadata.json ]]; then
+    if [[ -z $source_dir || ! -f $source_dir/extension/metadata.json ]]; then
         download=$(mktemp -d)
         trap 'rm -rf "$download"' EXIT
-        curl -fsSL "$repo/archive/refs/heads/main.tar.gz" | tar -xz -C "$download" --strip-components=1
-        source_dir=$download/extension
+        fetch "$archive" | tar -xz -C "$download" --strip-components=1
+        source_dir=$download
     fi
 
     version=$(gnome-shell --version | grep -oE '[0-9]+' | head -n1)
-    if ! grep -q "\"$version\"" "$source_dir/metadata.json"; then
-        echo "Mochi has not been tested on GNOME $version. See the README for supported versions." >&2
-        exit 1
-    fi
+    grep -q "\"$version\"" "$source_dir/extension/metadata.json" ||
+        fail "Mochi has not been tested on GNOME $version. See the README for supported versions."
 
+    # Keep the user's settings, unless this version has different ones.
+    settings=
+    if [[ -f $target/settings.js ]]; then
+        if [[ $(setting_names "$target/settings.js") == "$(setting_names "$source_dir/extension/settings.js")" ]]; then
+            settings=$(<"$target/settings.js")
+        else
+            old_settings=${XDG_CONFIG_HOME:-$HOME/.config}/mochi/settings.old.js
+            mkdir -p "$(dirname "$old_settings")"
+            cp "$target/settings.js" "$old_settings"
+            echo "Mochi's settings changed in this version, so they are back to the defaults."
+            echo "Your old settings are in $old_settings"
+        fi
+    fi
     rm -rf "$target"
     mkdir -p "$target"
-    cp "$source_dir"/* "$target"/
+    cp "$source_dir"/extension/* "$target"/
+    [[ -z $settings ]] || printf '%s\n' "$settings" > "$target/settings.js"
 
-    # A running GNOME does not know a new extension yet, so edit the enabled list directly.
+    command_file=$HOME/.local/bin/mochi
+    if [[ -e $command_file ]] && ! grep -q "$uuid" "$command_file"; then
+        echo "Another program is already called mochi, so the mochi command was not added."
+    else
+        mkdir -p "$HOME/.local/bin"
+        # "mochi update" may be running from this file, so replace it instead of writing into it.
+        rm -f "$command_file"
+        cp "$source_dir/mochi" "$command_file"
+    fi
+
+    # A running GNOME does not know a new extension yet, so edit its lists directly.
     enabled=$(gsettings get org.gnome.shell enabled-extensions)
     if [[ $enabled != *"'$uuid'"* ]]; then
         if [[ $enabled == *"'"* ]]; then
@@ -42,6 +85,14 @@ main() {
             enabled="['$uuid']"
         fi
         gsettings set org.gnome.shell enabled-extensions "$enabled"
+    fi
+    # Turning an extension off puts it on a second list, which wins over the first.
+    disabled=$(gsettings get org.gnome.shell disabled-extensions)
+    if [[ $disabled == *"'$uuid'"* ]]; then
+        disabled=${disabled//"'$uuid', "/}
+        disabled=${disabled//", '$uuid'"/}
+        disabled=${disabled//"'$uuid'"/}
+        gsettings set org.gnome.shell disabled-extensions "$disabled"
     fi
 
     echo "Mochi is installed. Log out and back in to meet Mochi."

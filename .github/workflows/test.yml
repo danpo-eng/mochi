@@ -1,0 +1,90 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1' # Every Monday, so a system update that breaks Mochi is noticed.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A pull request runs the tests its files need, on the oldest and newest GNOME.
+  # main runs everything on every distro, unless only text changed.
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.pick.outputs.tests }}
+      bases: ${{ steps.pick.outputs.bases }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: tests/pick-test.sh
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # One maintained distro per GNOME version. 45 and 47 only shipped in Fedora releases that
+          # have ended, whose archives are slow, so test those by hand: tests/containers.sh
+          oldest=docker.io/library/ubuntu:24.04          # GNOME 46
+          newest=registry.fedoraproject.org/fedora:45    # GNOME 51
+          bases=("$oldest" "$newest")
+          tests=$(tests/pick.sh "${BASE:-none}")
+          if [[ $EVENT != pull_request ]]; then
+            [[ $tests == none ]] || tests=all
+            bases+=(
+              docker.io/library/debian:13                # GNOME 48
+              registry.fedoraproject.org/fedora:43       # GNOME 49
+              docker.io/library/ubuntu:26.04             # GNOME 50
+            )
+          fi
+          if [[ $EVENT == schedule ]]; then
+            bases+=(docker.io/library/archlinux:latest)  # Always the newest GNOME
+          fi
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "bases=$(jq -cn '$ARGS.positional' --args "${bases[@]}")" >> "$GITHUB_OUTPUT"
+          echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: pick
+    if: needs.pick.outputs.tests != 'none'
+    name: ${{ matrix.base }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ${{ fromJSON(needs.pick.outputs.bases) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test in a container
+        env:
+          MOCHI_TEST_SUITES: ${{ needs.pick.outputs.tests }}
+        run: tests/containers.sh ${{ matrix.base }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: results-${{ strategy.job-index }}
+          path: test-results
+
+  # The one check to require before merging. It also passes when no tests were needed.
+  passed:
+    needs: [pick, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PICK: ${{ needs.pick.result }}
+          TEST: ${{ needs.test.result }}
+        run: '[[ $PICK == success && ( $TEST == success || $TEST == skipped ) ]]'

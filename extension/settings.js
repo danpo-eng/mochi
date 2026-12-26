@@ -1,7 +1,6 @@
 // Make it yours. Log out and back in after a change.
 export const NAME = '';         // your name for greetings; empty = first name from your user account
 export const BODY_WIDTH = 80;   // Mochi's size in pixels
-export const OUTFIT = 'none';   // none, phones, party, beanie or flower
 
 // Waits in minutes, picked at random between the two numbers.
 export const PESTER_MINUTES = [20, 45]; // hovers near your pointer wanting attention

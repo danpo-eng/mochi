@@ -2,7 +2,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Character, S, bounds, place} from './character.js';
+import {Character, S, addToDesktop, bounds, place} from './character.js';
 import {BALL, FIRE, SCENE, TENT, drawBall, drawFire, drawTent} from './draw.js';
 import {between, clamp, pick} from './moves.js';
 
@@ -26,7 +26,7 @@ function addScenery(width, height, draw) {
         draw(cr, area.get_surface_size()[0]);
         cr.$dispose();
     });
-    Main.layoutManager.addChrome(actor, {trackFullscreen: true});
+    addToDesktop(actor);
     return actor;
 }
 
