@@ -34,6 +34,17 @@ as_user() {
         XDG_CACHE_HOME="$home/.cache" XDG_RUNTIME_DIR="$home/run" GSETTINGS_BACKEND=keyfile "$@"
 }
 
+# GNOME starts helpers that outlive the session and use up file watchers. Only those with this
+# throwaway home are stopped.
+stop_helpers() {
+    local process
+    for process in /proc/[0-9]*; do
+        if grep -qszxF "HOME=$1" "$process/environ" 2>/dev/null; then
+            kill "${process#/proc/}" 2>/dev/null
+        fi
+    done
+}
+
 # play HOME OUTPUT SUITES LIMIT SHELL_OPTIONS... runs suites in a new session and sets failed=1 on trouble.
 play() {
     local home=$1 dir=$2 suites=$3 limit=$4 pid
@@ -49,6 +60,7 @@ play() {
     done
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
+    stop_helpers "$home"
 
     grep -v '^DONE' "$dir/log.txt"
     if ! grep -q '^DONE' "$dir/log.txt"; then
