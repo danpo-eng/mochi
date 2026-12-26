@@ -30,7 +30,7 @@ Then log out and back in. Do not use `sudo`.
 | `mochi sleep 23:00 7:00` | Set when Mochi goes to bed and wakes up. `mochi sleep off` turns this off |
 | `mochi settings` | Change the size, phrases and how often things happen |
 | `mochi doctor` | Find out why Mochi is not working, and how to fix it |
-| `mochi update` | Get the newest version and keep your settings |
+| `mochi update` | Get the newest version. Your settings are kept if they still fit, and saved as a backup if not |
 | `mochi uninstall` | Remove Mochi |
 
 If your terminal cannot find `mochi`, use `~/.local/bin/mochi` instead.

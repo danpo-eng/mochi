@@ -77,10 +77,14 @@ check "and changes nothing" grep -qx '#FF99cc' "$color"
 check "coral goes back to the usual color" test ! -e "$color"
 "$HOME/.local/bin/mochi" sleep 22:30 8:00 > /dev/null
 check "mochi sleep saves the times" grep -qx '22:30 8:00' "$XDG_CONFIG_HOME/mochi/sleep"
-for bad in "25:00 7:00" "7:00 7:00" "7:00 07:00" "late early" "22:30"; do
+for bad in "25:00 7:00" "7:00 7:00" "7:00 07:00" "0:00 00:00" "late early" "22:30"; do
     output=$("$HOME/.local/bin/mochi" sleep $bad 2>&1)
     check "mochi sleep refuses $bad" says "24-hour times"
 done
+check "and keeps the old times" grep -qx '22:30 8:00' "$XDG_CONFIG_HOME/mochi/sleep"
+"$HOME/.local/bin/mochi" sleep 08:09 0:00 > /dev/null
+check "mochi sleep takes times that start with 0" grep -qx '08:09 0:00' "$XDG_CONFIG_HOME/mochi/sleep"
+"$HOME/.local/bin/mochi" sleep 22:30 8:00 > /dev/null
 output=$("$HOME/.local/bin/mochi" sleep)
 check "mochi sleep shows the times" says "22:30 8:00"
 "$HOME/.local/bin/mochi" wear party > /dev/null
