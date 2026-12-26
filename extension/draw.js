@@ -208,10 +208,11 @@ function hand(d, x, y, length, lift) {
 
 const lifted = (p, i) => p.step === null ? 0 : max(0, sin(p.step + (i % 2) * PI)) * 6;
 
-// Feet pointing at the viewer, with toe pads.
-function soles(x, p, s = 1) {
-    for (const d of [-1, 1]) {
-        at(d * x, -7 * s, d * (0.18 + sin(p.kick + d) * 0.16), s, () => {
+// Feet pointing at the viewer, with toe pads. feet lists where they are.
+function soles(feet, p, s = 1) {
+    for (const x of feet) {
+        const d = Math.sign(x);
+        at(x, -7 * s, d * 0.18 + sin(p.kick + d) * 0.16, s, () => {
             ell(0, 0, 11, 9, SHADE);
             ell(0, -0.8, 10, 8, BODY);
             ell(0, 1.5, 4.2, 3.2, PINK);
@@ -219,15 +220,6 @@ function soles(x, p, s = 1) {
                 ell(q, -4 + abs(q) * 0.22, 1.7, 1.7, PINK);
         });
     }
-}
-
-function wing(d, t) {
-    const flap = sin(t * 24) * 0.45;
-    at(d * 38, -58, d * (-0.45 + flap), 1, () => {
-        ell(d * 20, 2, 24, 11, '#cfe3f7');
-        ell(d * 21, -1, 23, 9, WHITE);
-        ell(d * 14, 7, 15, 6.5, WHITE);
-    });
 }
 
 // Fills the current path with the body colour, lit from the top left.
@@ -244,14 +236,8 @@ function shaded(cx, cy, rx, ry) {
 // Each returns where hats and props go: hands, top of the head, mouth height, hat width.
 const CAST = {
     mochi(p) {
-        if (p.wings) {
-            wing(-1, p.t);
-            wing(1, p.t);
-        }
-        if (!p.sit) {
-            [-30, -11, 11, 30].forEach((x, i) =>
-                box(x - 6.5, -18 - lifted(p, i), 13, 18 + p.dangle * 4, 6, SHADE));
-        }
+        if (!p.sit)
+            box(-15, -20, 30, 20 + p.dangle * 4, 9.5, SHADE);
         const L = hand(-1, 43, -40, 17 * p.reach, p.aL), R = hand(1, 43, -40, 17 * p.reach, p.aR);
         line(13, SHADE, -42, -40, ...L);
         line(13, SHADE, 42, -40, ...R);
@@ -270,7 +256,7 @@ const CAST = {
         eye(-17, -51, 1.1, p, -1);
         eye(17, -51, 1.1, p, 1);
         mouth(0, -42, 1.05, p);
-        return {L, R, top: -88, my: -40, hat: 1, feet: 21};
+        return {L, R, top: -88, my: -40, hat: 1, feet: [0]};
     },
     sunny(p) {
         if (!p.sit) {
@@ -297,7 +283,7 @@ const CAST = {
         eye(-13, cy - 2, 1, p, -1);
         eye(13, cy - 2, 1, p, 1);
         mouth(0, cy + 7, 0.95, p);
-        return {L, R, top: -90, my: cy + 9, hat: 0.85, feet: 16};
+        return {L, R, top: -90, my: cy + 9, hat: 0.85, feet: [-16, 16]};
     },
     pinch(p) {
         for (const d of [-1, 1]) {
@@ -329,7 +315,7 @@ const CAST = {
         }
         cheeks(27, -40, 1.1, p);
         mouth(0, -43, 1.2, p);
-        return {L, R, top: -97, my: -40, hat: 1, feet: 0};
+        return {L, R, top: -97, my: -40, hat: 1, feet: []};
     },
     pixel(p) {
         const u = 5, r = (c, x, y, w, h) => rect(x * u, y * u, w * u, h * u, c);
@@ -372,7 +358,7 @@ const CAST = {
             r(MOUTH, -w / 2 + ox, -8.5, w, p.mouth === 'chew' ? 1 + (sin(p.t * 22) > 0 ? 0.5 : 0) : 2);
         }
         cr.setAntialias(Cairo.Antialias.DEFAULT);
-        return {L, R, top: -80, my: -39, hat: 0.95, feet: 20};
+        return {L, R, top: -80, my: -39, hat: 0.95, feet: [-20, 20]};
     },
 };
 const PIXEL_COLORS = {'#': INK, o: WHITE, h: RED, y: GOLD};
@@ -628,6 +614,64 @@ function bedFront(p) {
         box(x, -15, 9, 15, 3, WOOD[0]);
 }
 
+// Mochi's homemade rocket. It stands on its fins, and p.rocket runs from 0 to 1 while it is built.
+function rocket(p) {
+    const part = from => min(1, max(0, (p.rocket - from) * 4));
+    const grow = (k, fn) => k > 0 && at(0, -4, 0, k * (1 + sin(k * PI) * 0.25), () => {
+        cr.translate(0, 4);
+        fn();
+    });
+    if (p.flame > 0) {
+        at(0, -20, PI, p.flame, () => {
+            flame(29 + sin(p.t * 31) * 3, 17, '#ff9a3c', p.t, 0);
+            flame(18 + sin(p.t * 37) * 2, 9, '#ffe27a', p.t, 2);
+        });
+    }
+    grow(part(0.35), () => {
+        for (const d of [-1, 1]) {
+            cr.newPath();
+            cr.moveTo(46 * d, -52);
+            cr.curveTo(66 * d, -44, 72 * d, -22, 66 * d, -2);
+            cr.curveTo(56 * d, -12, 44 * d, -17, 26 * d, -18);
+            cr.closePath();
+            fill(RED);
+        }
+    });
+    grow(part(0), () => {
+        const hull = () => {
+            cr.newPath();
+            cr.moveTo(-56, -80);
+            cr.curveTo(-34, -70, 34, -70, 56, -80);
+            cr.curveTo(57, -50, 46, -28, 30, -17);
+            cr.curveTo(12, -13, -12, -13, -30, -17);
+            cr.curveTo(-46, -28, -57, -50, -56, -80);
+            cr.closePath();
+        };
+        hull();
+        fill('#dfe4f2');
+        cr.save();
+        hull();
+        cr.clip();
+        ell(-7, -58, 50, 42, WHITE);
+        line(9, RED, -60, -77, 0, -62, 60, -77);
+        cr.restore();
+    });
+    grow(part(0.7), () => {
+        ell(0, -43, 14, 14, GOLD);
+        ell(0, -43, 10, 10, '#8fd0f0');
+        ell(-3, -46, 3.4, 2.6, WHITE, -0.6);
+    });
+}
+function noseCone(top) {
+    cr.newPath();
+    cr.moveTo(-21, top + 7);
+    cr.curveTo(-15, top - 13, -5, top - 22, 0, top - 24);
+    cr.curveTo(5, top - 22, 15, top - 13, 21, top + 7);
+    cr.curveTo(8, top + 1, -8, top + 1, -21, top + 7);
+    cr.closePath();
+    fill(RED);
+}
+
 export function drawCharacter(context, width, who, p, particles) {
     begin(context, width, HALF, ABOVE);
     [BODY, LIGHT, SHADE] = who === 'mochi' ? mochiTones : CORAL;
@@ -637,8 +681,16 @@ export function drawCharacter(context, width, who, p, particles) {
         rainbow(p);
     if (p.bed)
         placeBed(p, bedBack);
+    if (p.rocket && !p.aboard)
+        rocket(p);
     cr.save();
-    cr.translate(p.x, 0);
+    cr.translate(0, -60);
+    cr.rotate(p.tilt);
+    cr.translate(0, 60);
+    if (p.aboard)
+        ell(0, -79, 55, 8, '#8d93ad');
+    cr.save();
+    cr.translate(p.x, -p.lift);
     cr.scale(p.grow, p.grow);
     if (p.hang) {
         // Upside down, swinging from the feet.
@@ -653,13 +705,18 @@ export function drawCharacter(context, width, who, p, particles) {
     cr.save();
     cr.translate(0, p.sit ? 9 : 0);
     const anchors = CAST[who](p);
-    if (p.prop !== 'sleep')
+    if (p.aboard)
+        noseCone(anchors.top);
+    else if (p.prop !== 'sleep')
         WEAR[who === 'mochi' ? mochiOutfit : 'none'](anchors, p.t);
     cr.restore();
-    if (p.sit && anchors.feet)
+    if (p.sit)
         soles(anchors.feet, p);
     cr.translate(0, p.sit ? 9 : 0);
     PROPS[p.prop]?.(anchors, p);
+    cr.restore();
+    if (p.aboard)
+        rocket(p);
     cr.restore();
     if (p.bed)
         placeBed(p, () => bedFront(p));

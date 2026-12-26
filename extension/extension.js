@@ -16,12 +16,13 @@ const FAST_MS = 33;
 const CALM_MS = 100;
 const SLEEP_MS = 150;
 const PAUSED_MS = 500;
-const STAY_UP_MINUTES = 15; // after being woken at night
 const MUMBLE_MINUTES = [3, 8];
 const MUMBLES = ['mmm… cookies…', 'five more minutes…', 'no, YOU are squishy…', 'wait for me, Pinch…', 'so many marshmallows…'];
 const HINTS = ['I\'m Mochi! Tap me!', 'Hehe! Now pick me up and throw me!'];
 const HINT_SECONDS = 12;
 const HINT_LIMIT = 50; // seconds, then Mochi stops teaching
+// Dancing is half as likely as any other trick.
+const OFTEN = [...TRICKS, ...TRICKS.filter(k => k !== 'dance')];
 const EVENTS = {pester: PESTER_MINUTES, visit: VISIT_MINUTES, camp: CAMP_MINUTES};
 
 function weighted(table) {
@@ -51,9 +52,7 @@ export default class MochiExtension extends Extension {
         const {left, right} = bounds();
         this.mochi = new Character('mochi', (left + right) / 2, () => this._choose());
         this.config = new Config(() => this.mochi.canvas.queue_repaint(), name => this._grant(name));
-        this._awakeUntil = 0;
         this.mochi.onTouch = () => {
-            this._awakeUntil = this.clock + STAY_UP_MINUTES * 60;
             if (this._hint === 0)
                 this._nextHint(3);
         };
@@ -100,7 +99,7 @@ export default class MochiExtension extends Extension {
             this.show = name === 'camp' ? new Camp(this.mochi) : new Visit(this.mochi);
     }
 
-    trick(name = pick(TRICKS.filter(k => k !== this._lastTrick))) {
+    trick(name = pick(OFTEN.filter(k => k !== this._lastTrick))) {
         this._lastTrick = name;
         this.mochi.trick(name);
     }
@@ -141,7 +140,6 @@ export default class MochiExtension extends Extension {
 
     _celebrate() {
         this._year = new Date().getFullYear();
-        this._awakeUntil = this.clock + STAY_UP_MINUTES * 60;
         if (this.show || this._quiet || !this.mochi.canAct)
             return;
         this.trick('party');
@@ -175,8 +173,10 @@ export default class MochiExtension extends Extension {
         if (this._hint < HINTS.length)
             return this.mochi.play('idle');
         const quiet = this._quiet;
-        const event = Object.keys(EVENTS).find(name => this.clock > this.due[name]);
-        if (event && !quiet && pointerIsFree()) {
+        // Friends can come at any time, but pestering needs a pointer nearby.
+        const event = Object.keys(EVENTS).find(name =>
+            this.clock > this.due[name] && (name !== 'pester' || pointerIsFree()));
+        if (event && !quiet) {
             this._plan(event);
             return this.start(event);
         }
@@ -192,13 +192,13 @@ export default class MochiExtension extends Extension {
             this.trick();
         } else {
             this.mochi.play(habit);
-            if (habit !== 'yawn' && !quiet && Math.random() < 0.15)
+            if (habit !== 'nap' && !quiet && Math.random() < 0.15)
                 this.mochi.say(pick(PHRASES), 4);
         }
     }
 
     _shouldSleep() {
-        return this.config.isNight && this._hint === HINTS.length && this.clock >= this._awakeUntil;
+        return this.config.isNight && this._hint === HINTS.length;
     }
 
     _sleepStep() {

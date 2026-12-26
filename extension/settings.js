@@ -3,15 +3,17 @@ export const NAME = '';         // your name for greetings; empty = first name f
 export const BODY_WIDTH = 80;   // Mochi's size in pixels
 
 // Waits in minutes, picked at random between the two numbers.
-export const PESTER_MINUTES = [20, 45]; // hovers near your pointer wanting attention
-export const VISIT_MINUTES = [30, 60];  // friends come to play
-export const CAMP_MINUTES = [60, 120];  // camping with friends
+export const PESTER_MINUTES = [30, 60]; // hovers near your pointer wanting attention
+export const VISIT_MINUTES = [30, 50];  // friends come to play
+export const CAMP_MINUTES = [20, 40];   // a campfire with friends
 
 export const SULK_SECONDS = 90; // calms down alone after this, if there is no cookie
 export const HARD_THROW = 1100; // pixels per second
 
-// How often each thing gets picked. Sitting and sleeping also last the longest.
-export const HABITS = {sit: 38, yawn: 20, walk: 16, idle: 10, trick: 11, fly: 5};
+export const NAP_SECONDS = [30, 60];    // Mochi wakes up at a random moment between these
+
+// How often each thing gets picked. Sitting and napping also last the longest.
+export const HABITS = {sit: 34, nap: 11, walk: 25, idle: 13, trick: 15, fly: 2};
 
 export const PHRASES = [
     'You\'ve got this!',

@@ -110,7 +110,7 @@ sleep_times() {
     elif [[ $# -eq 2 && $1 =~ $time && $2 =~ $time && $(minutes "$1") != "$(minutes "$2")" ]]; then
         mkdir -p "$config"
         echo "$1 $2" > "$config/sleep"
-        echo "Mochi sleeps from $1 to $2. Tap to wake Mochi up."
+        echo "Mochi sleeps from $1 to $2. To wake Mochi early: mochi play dance"
     else
         echo "Use two different 24-hour times, for example: mochi sleep 23:00 7:00" >&2
         exit 2

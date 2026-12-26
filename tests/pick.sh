@@ -26,7 +26,7 @@ while read -r file || [[ -n $file ]]; do
         extension/battery.js) picked+=" watchers friendly" ;;
         extension/config.js) picked+=" watchers friendly night wishes colors lifecycle" ;;
         extension/draw.js) picked+=" watchers colors night moves shows" ;;
-        extension/moves.js) picked+=" watchers moves night wishes mousePlay temper hanging" ;;
+        extension/moves.js) picked+=" watchers moves night wishes pickUp mousePlay temper hanging" ;;
         extension/shows.js) picked+=" watchers shows wishes lifecycle" ;;
         # Everything depends on the other files, and a new file has no rule yet.
         *) echo all; exit ;;
