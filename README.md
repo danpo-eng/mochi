@@ -22,16 +22,20 @@ Only the characters' bodies take clicks. Everything around them passes through t
 
 Mochi needs **GNOME 51**, the only version it has been tested on.
 
-Download this project, open a terminal in its folder, and run:
-
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/danpo-eng/mochi/main/install.sh | bash
 ```
 
-Then log out and back in. There is nothing to compile, and it does not need root.
+Then log out and back in. There is nothing to compile. Do not use `sudo`: Mochi is installed for your user only.
 
-- **Update:** get the new version, run `./install.sh` again, then log out and back in. This replaces `settings.js`, so keep a copy if you changed it.
-- **Uninstall:** run `./uninstall.sh`.
+You can also read the code first: clone this repo and run `./install.sh` in its folder.
+
+- **Update:** run the same command again, then log out and back in. This replaces `settings.js`, so keep a copy if you changed it.
+- **Uninstall:** run this, or `./uninstall.sh` from a clone.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/danpo-eng/mochi/main/uninstall.sh | bash
+  ```
 
 ## Settings
 
@@ -66,3 +70,7 @@ Mochi stops moving while something is full screen, and is unloaded while the scr
 | `draw.js` | Drawing |
 
 Mochi is an unofficial fan project. It is not made or endorsed by Anthropic or GNOME.
+
+## License
+
+[MIT](LICENSE)
