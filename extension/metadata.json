@@ -1,0 +1,7 @@
+{
+  "uuid": "mochi@desktop-pet",
+  "name": "Mochi",
+  "description": "A squishy little friend who lives along the bottom of your screen.",
+  "shell-version": ["51"],
+  "url": "https://github.com/danpo-eng/mochi"
+}

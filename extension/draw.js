@@ -1,0 +1,663 @@
+import Cairo from 'cairo';
+
+// Units: Mochi is about 100 wide and 89 tall, with its feet at (0, 0) and up negative.
+export const HALF = 120;
+export const ABOVE = 172;
+export const BELOW = 14;
+export const SCENE = {half: 315};
+export const TENT = {x: -228, half: 90, above: 145, below: 10};
+export const FIRE = {half: 80, above: 125, below: 10};
+
+const TAU = Math.PI * 2;
+const {sin, cos, abs, min, max, floor, round, PI} = Math;
+const lerp = (a, b, k) => a + (b - a) * k;
+
+const BODY = '#e07f5e', LIGHT = '#f3a585', SHADE = '#c4633f', INK = '#2e1610';
+export const PINK = '#ff8d8a', RED = '#ee4866', GOLD = '#ffc93c', BLUE = '#4b5fc0';
+const MOUTH = '#7a2320', VIOLET = '#8a6be0', CRUMB = '#dda15e', WHITE = '#ffffff';
+export const FUN = [RED, GOLD, '#3fa7e0', VIOLET, WHITE];
+
+let cr = null;
+let alpha = 1;
+const colors = new Map();
+
+function rgb(hex) {
+    if (!colors.has(hex))
+        colors.set(hex, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255));
+    return colors.get(hex);
+}
+function paint(hex) {
+    cr.setSourceRGBA(...rgb(hex), alpha);
+}
+function fill(c) {
+    paint(c);
+    cr.fill();
+}
+function stroke(w, c) {
+    paint(c);
+    cr.setLineWidth(w);
+    cr.stroke();
+}
+function faded(a, fn) {
+    const old = alpha;
+    alpha *= a;
+    fn();
+    alpha = old;
+}
+function at(x, y, r, s, fn) {
+    cr.save();
+    cr.translate(x, y);
+    cr.rotate(r);
+    cr.scale(s, s);
+    fn();
+    cr.restore();
+}
+function oval(x, y, rx, ry, r = 0, from = 0, to = TAU) {
+    cr.save();
+    cr.translate(x, y);
+    cr.rotate(r);
+    cr.scale(rx, ry);
+    cr.newPath();
+    cr.arc(0, 0, 1, from, to);
+    cr.restore();
+}
+function ell(x, y, rx, ry, c, r = 0) {
+    oval(x, y, rx, ry, r);
+    fill(c);
+}
+function rect(x, y, w, h, c) {
+    cr.rectangle(x, y, w, h);
+    fill(c);
+}
+function box(x, y, w, h, r, c) {
+    cr.newPath();
+    cr.arc(x + r, y + r, r, PI, PI * 1.5);
+    cr.arc(x + w - r, y + r, r, PI * 1.5, TAU);
+    cr.arc(x + w - r, y + h - r, r, 0, PI / 2);
+    cr.arc(x + r, y + h - r, r, PI / 2, PI);
+    cr.closePath();
+    fill(c);
+}
+function poly(c, ...pts) {
+    cr.newPath();
+    pts.forEach(([x, y]) => cr.lineTo(x, y));
+    cr.closePath();
+    fill(c);
+}
+// A straight line for two points, a quadratic curve for three.
+function line(w, c, ...p) {
+    cr.newPath();
+    cr.moveTo(p[0], p[1]);
+    if (p.length === 6) {
+        const [x0, y0, x1, y1, x2, y2] = p;
+        cr.curveTo((x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3, (x2 + 2 * x1) / 3, (y2 + 2 * y1) / 3, x2, y2);
+    } else {
+        cr.lineTo(p[2], p[3]);
+    }
+    stroke(w, c);
+}
+const heart = (x, y, s, c, r = 0) => at(x, y, r, s, () => {
+    cr.newPath();
+    cr.moveTo(0, 0.9);
+    cr.curveTo(-1.5, -0.1, -1, -1.1, -0.45, -1);
+    cr.curveTo(-0.15, -0.95, 0, -0.7, 0, -0.5);
+    cr.curveTo(0, -0.7, 0.15, -0.95, 0.45, -1);
+    cr.curveTo(1, -1.1, 1.5, -0.1, 0, 0.9);
+    fill(c);
+});
+const star = (x, y, s, c, r = 0) => at(x, y, r, s, () =>
+    poly(c, ...Array.from({length: 10}, (_, i) => {
+        const a = i * PI / 5 - PI / 2, q = i % 2 ? 0.48 : 1;
+        return [cos(a) * q, sin(a) * q];
+    })));
+
+const eyeKind = p => p.eyes === 'open' && p.blink ? 'shut' : p.eyes;
+
+function eye(x, y, s, p, side) {
+    const kind = eyeKind(p);
+    if (kind === 'happy')
+        return line(3 * s, INK, x - 6 * s, y + 2 * s, x, y - 8 * s, x + 6 * s, y + 2 * s);
+    if (kind === 'shut')
+        return line(2.8 * s, INK, x - 6 * s, y, x, y + 6 * s, x + 6 * s, y);
+    if (kind === 'heart')
+        return heart(x, y, 8 * s, RED);
+    if (kind === 'star')
+        return star(x, y, 8.5 * s, GOLD);
+    if (kind === 'dizzy') {
+        cr.newPath();
+        for (let a = 0; a < 14; a += 0.4)
+            cr.lineTo(x + cos(a * side + p.t * 6) * a * 0.55 * s, y + sin(a * side + p.t * 6) * a * 0.55 * s);
+        return stroke(2 * s, INK);
+    }
+    const w = kind === 'wide' ? 1.2 : 1, h = kind === 'angry' ? 0.8 : w;
+    const X = x + p.lx * 2.6 * s, Y = y + p.ly * 2.4 * s;
+    ell(X, Y, 5.8 * s * w, 7.6 * s * h, INK);
+    ell(X - 1.8 * s, Y - 2.9 * s * h, 2.2 * s * w, 2.5 * s * h, WHITE);
+    ell(X + 2 * s, Y + 2.8 * s * h, 1.1 * s, 1.2 * s, WHITE);
+    if (kind === 'angry') {
+        line(6, BODY, x + side * 10, y - 12, x - side * 7, y - 6);
+        line(3.6, INK, x + side * 9, y - 11, x - side * 8, y - 4.5);
+    }
+}
+
+function mouth(x, y, s, p) {
+    x += p.lx * 1.6 * s;
+    y += p.ly * 1.2 * s;
+    if (p.mouth === 'open') {
+        cr.newPath();
+        cr.moveTo(x - 6 * s, y - s);
+        cr.lineTo(x + 6 * s, y - s);
+        cr.curveTo(x + 6 * s, y + 9 * s, x - 6 * s, y + 9 * s, x - 6 * s, y - s);
+        fill(MOUTH);
+        ell(x, y + 3.9 * s, 3.2 * s, 1.8 * s, PINK);
+    } else if (p.mouth === 'o') {
+        ell(x, y + 1.5 * s, 2.6 * s, 3.2 * s, MOUTH);
+    } else if (p.mouth === 'yawn') {
+        ell(x, y + 3 * s, 5 * s, 6.5 * s, MOUTH);
+        ell(x, y + 6 * s, 3 * s, 2.4 * s, PINK);
+    } else if (p.mouth === 'chew') {
+        ell(x, y + s, (3.5 + sin(p.t * 22)) * s, (2.2 + sin(p.t * 22 + 2)) * s, MOUTH);
+    } else if (p.mouth === 'frown') {
+        line(2.4 * s, INK, x - 5 * s, y + 4 * s, x, y - 3 * s, x + 5 * s, y + 4 * s);
+    } else {
+        line(2 * s, INK, x - 5 * s, y - s, x - 3 * s, y + 4 * s, x, y);
+        line(2 * s, INK, x, y, x + 3 * s, y + 4 * s, x + 5 * s, y - s);
+    }
+}
+
+function cheeks(x, y, s, p) {
+    const angry = p.eyes === 'angry';
+    const r = angry ? 1.3 : 1;
+    faded(p.blush, () => {
+        for (const d of [-1, 1])
+            ell(x * d + p.lx, y, 6 * s * r, 3.8 * s * r, angry ? RED : PINK);
+    });
+}
+
+// Lift 0 rests at the side, 1 points up.
+function hand(d, x, y, length, lift) {
+    const th = lerp(0.95, -1.25, lift);
+    return [x * d + cos(th) * length * d, y + sin(th) * length];
+}
+
+const lifted = (p, i) => p.step === null ? 0 : max(0, sin(p.step + (i % 2) * PI)) * 6;
+
+// Feet pointing at the viewer, with toe pads.
+function soles(x, p, s = 1) {
+    for (const d of [-1, 1]) {
+        at(d * x, -7 * s, d * (0.18 + sin(p.kick + d) * 0.16), s, () => {
+            ell(0, 0, 11, 9, SHADE);
+            ell(0, -0.8, 10, 8, BODY);
+            ell(0, 1.5, 4.2, 3.2, PINK);
+            for (const q of [-4.6, 0, 4.6])
+                ell(q, -4 + abs(q) * 0.22, 1.7, 1.7, PINK);
+        });
+    }
+}
+
+function wing(d, t) {
+    const flap = sin(t * 24) * 0.45;
+    at(d * 38, -58, d * (-0.45 + flap), 1, () => {
+        ell(d * 20, 2, 24, 11, '#cfe3f7');
+        ell(d * 21, -1, 23, 9, WHITE);
+        ell(d * 14, 7, 15, 6.5, WHITE);
+    });
+}
+
+// Fills the current path with the body colour, lit from the top left.
+function shaded(cx, cy, rx, ry) {
+    paint(SHADE);
+    cr.fillPreserve();
+    cr.save();
+    cr.clip();
+    ell(cx - 3, cy - 7, rx, ry, BODY);
+    faded(0.75, () => ell(cx - rx * 0.42, cy - ry * 0.72, rx * 0.3, ry * 0.13, LIGHT, -0.35));
+    cr.restore();
+}
+
+// Each returns where hats and props go: hands, top of the head, mouth height, hat width.
+const CAST = {
+    mochi(p) {
+        if (p.wings) {
+            wing(-1, p.t);
+            wing(1, p.t);
+        }
+        if (!p.sit) {
+            [-30, -11, 11, 30].forEach((x, i) =>
+                box(x - 6.5, -18 - lifted(p, i), 13, 18 + p.dangle * 4, 6, SHADE));
+        }
+        const L = hand(-1, 43, -40, 17 * p.reach, p.aL), R = hand(1, 43, -40, 17 * p.reach, p.aR);
+        line(13, SHADE, -42, -40, ...L);
+        line(13, SHADE, 42, -40, ...R);
+        cr.newPath();
+        cr.moveTo(-38, -10);
+        cr.curveTo(-54, -11, -51, -40, -47, -56);
+        cr.curveTo(-41, -84, -22, -89, 0, -89);
+        cr.curveTo(22, -89, 41, -84, 47, -56);
+        cr.curveTo(51, -40, 54, -11, 38, -10);
+        cr.curveTo(13, -7.3, -13, -7.3, -38, -10);
+        cr.closePath();
+        shaded(0, -49, 53, 43);
+        line(11, BODY, (-43 + L[0]) / 2, (-40 + L[1]) / 2, ...L);
+        line(11, BODY, (43 + R[0]) / 2, (-40 + R[1]) / 2, ...R);
+        cheeks(29, -40, 1.05, p);
+        eye(-17, -51, 1.1, p, -1);
+        eye(17, -51, 1.1, p, 1);
+        mouth(0, -42, 1.05, p);
+        return {L, R, top: -88, my: -40, hat: 1, feet: 21};
+    },
+    sunny(p) {
+        if (!p.sit) {
+            [-13, 13].forEach((x, i) => {
+                const y = -4 - lifted(p, i) + p.dangle * 4;
+                line(9, SHADE, x, -24, x, y - 1);
+                ell(x + 1, y, 8, 4.5, SHADE);
+            });
+        }
+        const cy = -54;
+        for (const [c, d] of [[SHADE, 2.5], [BODY, 0]]) {
+            for (let i = 0; i < 12; i++) {
+                const a = i / 12 * TAU + PI / 12 + sin(p.t * 1.3) * 0.05;
+                const q = (p.eyes === 'shut' ? 35 : 41) + (i % 2) * 4 + sin(p.t * 4 + i * 2.1) * 2;
+                line(14, c, cos(a) * 22, cy + sin(a) * 22 + d, cos(a) * q, cy + sin(a) * q + d);
+            }
+        }
+        ell(0, cy, 33, 32, '#ee9674');
+        faded(0.8, () => ell(-13, cy - 23, 9, 4, '#f9bfa4', -0.45));
+        const L = hand(-1, 29, -44, 25 * p.reach, p.aL), R = hand(1, 29, -44, 25 * p.reach, p.aR);
+        line(10, SHADE, -29, -44, ...L);
+        line(10, SHADE, 29, -44, ...R);
+        cheeks(22, cy + 8, 0.95, p);
+        eye(-13, cy - 2, 1, p, -1);
+        eye(13, cy - 2, 1, p, 1);
+        mouth(0, cy + 7, 0.95, p);
+        return {L, R, top: -90, my: cy + 9, hat: 0.85, feet: 16};
+    },
+    pinch(p) {
+        for (const d of [-1, 1]) {
+            [14, 26, 37].forEach((x, i) => {
+                const y = p.sit ? -10 : -4 - lifted(p, i + (d > 0 ? 1 : 0)) + p.dangle * 4;
+                line(8, SHADE, x * d, -22, (x + 7) * d, -18, (x + (p.sit ? 13 : 6)) * d, y);
+            });
+        }
+        const L = hand(-1, 42, -40, 25 * p.reach, p.aL), R = hand(1, 42, -40, 25 * p.reach, p.aR);
+        line(9, SHADE, -40, -40, ...L);
+        line(9, SHADE, 40, -40, ...R);
+        for (const d of [-1, 1])
+            line(17, BODY, 17 * d, -52, 18 * d, -70);
+        oval(0, -39, 48, 29);
+        shaded(0, -40, 48, 28);
+        for (const [h, d, lift] of [[L, -1, p.aL], [R, 1, p.aR]]) {
+            const up = lerp(0.3, -1.35, lift), a = d < 0 ? PI - up : up;
+            const gap = 0.28 + abs(sin(p.t * (p.step === null ? 2 : 9))) * 0.35;
+            cr.newPath();
+            cr.moveTo(h[0] - cos(a) * 3, h[1] - sin(a) * 3);
+            cr.arc(h[0], h[1], 14.5, a + gap, a - gap + TAU);
+            cr.closePath();
+            fill(BODY);
+            ell(h[0] - 4, h[1] - 7, 4, 2.2, LIGHT, -0.4);
+        }
+        for (const d of [-1, 1]) {
+            ell(18 * d, -71, 12.5, 13, BODY);
+            eye(18 * d, -71, 1.12, p, d);
+        }
+        cheeks(27, -40, 1.1, p);
+        mouth(0, -43, 1.2, p);
+        return {L, R, top: -97, my: -40, hat: 1, feet: 0};
+    },
+    pixel(p) {
+        const u = 5, r = (c, x, y, w, h) => rect(x * u, y * u, w * u, h * u, c);
+        const snap = v => round(v / 2.5) * 2.5;
+        cr.setAntialias(Cairo.Antialias.NONE);
+        if (!p.sit)
+            [-7, -4, 2, 5].forEach((x, i) => r(SHADE, x, -4, 2, 4 - (lifted(p, i) > 2 ? 1 : 0) + (p.dangle ? 1 : 0)));
+        const L = hand(-1, 43, -40, 14 * p.reach, p.aL).map(snap);
+        const R = hand(1, 43, -40, 14 * p.reach, p.aR).map(snap);
+        for (const [h, d] of [[L, -1], [R, 1]]) {
+            const x = min(d * 40, h[0] - u), end = max(d * 40, h[0] + u);
+            const y = min(h[1] - u, -42.5), low = max(h[1] + u, -32.5);
+            rect(x, -42.5, end - x, 10, BODY);
+            rect(h[0] - u, y, 10, low - y, BODY);
+        }
+        r(BODY, -8, -15, 16, 11);
+        r(BODY, -7, -16, 14, 1);
+        r(LIGHT, -7, -16, 8, 1);
+        r(LIGHT, -8, -15, 1, 3);
+        r(SHADE, -8, -5, 16, 1);
+        r(SHADE, 7, -14, 1, 9);
+        const kind = eyeKind(p);
+        const art = PIXEL_EYES[kind] ?? PIXEL_EYES.open;
+        const s = kind === 'heart' || kind === 'star' ? 1 : 0.75;
+        const ox = round(p.lx * 2) * 0.375, oy = round(p.ly * 2) * 0.375;
+        for (const e of [-4, 4]) {
+            art.forEach((row, j) => [...row].forEach((c, i) => {
+                if (PIXEL_COLORS[c])
+                    r(PIXEL_COLORS[c], e - row.length * s / 2 + i * s + ox, -10.5 - art.length * s / 2 + j * s + oy, s, s);
+            }));
+        }
+        r(PINK, -7, -8, 2, 1);
+        r(PINK, 5, -8, 2, 1);
+        if (p.mouth === 'smile') {
+            r(INK, -1.5 + ox, -8.5, 0.75, 0.75);
+            r(INK, 0.75 + ox, -8.5, 0.75, 0.75);
+            r(INK, -0.75 + ox, -7.75, 1.5, 0.75);
+        } else {
+            const w = p.mouth === 'open' || p.mouth === 'yawn' ? 3 : 1.5;
+            r(MOUTH, -w / 2 + ox, -8.5, w, p.mouth === 'chew' ? 1 + (sin(p.t * 22) > 0 ? 0.5 : 0) : 2);
+        }
+        cr.setAntialias(Cairo.Antialias.DEFAULT);
+        return {L, R, top: -80, my: -39, hat: 0.95, feet: 20};
+    },
+};
+const PIXEL_COLORS = {'#': INK, o: WHITE, h: RED, y: GOLD};
+const PIXEL_EYES = {
+    open: ['.##.', '#o##', '####', '####', '.##.'],
+    shut: ['....', '....', '....', '#..#', '.##.'],
+    happy: ['....', '.##.', '#..#', '....', '....'],
+    heart: ['h.h', 'hhh', '.h.'],
+    star: ['.y.', 'yyy', 'y.y'],
+    dizzy: ['#..#', '.##.', '.##.', '#..#'],
+};
+
+const WEAR = {
+    none() {},
+    phones(a) {
+        const ear = a.top + 36;
+        oval(0, ear, 50, 41, 0, PI, TAU);
+        stroke(5.5, BLUE);
+        for (const d of [-1, 1]) {
+            box(49 * d - 6.5, ear - 12, 13, 25, 6.4, BLUE);
+            box(49 * d - (d < 0 ? 6.5 : -1.5), ear - 8, 5, 17, 2.4, '#7f92ea');
+        }
+    },
+    party(a, t) {
+        at(9, a.top + 5, 0.16, 1, () => {
+            poly('#3fa7e0', [-15, 0], [0, 3], [15, 0], [0, -34]);
+            line(4, GOLD, -10, -7, 10, -12);
+            line(4, GOLD, -5, -19, 5, -22);
+            for (let i = 0; i < 7; i++)
+                line(3.4, RED, 0, -34, cos(i / 7 * TAU + t) * 6, -34 + sin(i / 7 * TAU + t) * 6);
+        });
+    },
+    beanie(a, t) {
+        const y = a.top + 11;
+        cr.newPath();
+        cr.moveTo(-35, y);
+        cr.curveTo(-35, y - 33, 35, y - 33, 35, y);
+        cr.closePath();
+        fill(BLUE);
+        box(-39, y - 7, 78, 13, 6.4, WHITE);
+        for (let x = -31; x < 35; x += 9)
+            line(1.6, '#c9d4f5', x, y - 3, x, y + 2);
+        ell(sin(t * 3) * 1.5, y - 28, 8.5, 8.5, WHITE);
+    },
+    flower(a) {
+        at(-26, a.top + 9, -0.2, 1, () => {
+            for (const [r, s, c] of [[7.5, 6.5, WHITE], [7, 3.5, '#ffd9e2']]) {
+                for (let i = 0; i < 5; i++)
+                    ell(cos(i / 5 * TAU - PI / 2) * r, sin(i / 5 * TAU - PI / 2) * r, s, s, c);
+            }
+            ell(0, 0, 5, 5, GOLD);
+        });
+    },
+};
+
+function nightcap(a, t) {
+    const sway = sin(t * 2) * 2;
+    at(0, a.top + 10, 0, a.hat, () => {
+        cr.newPath();
+        cr.moveTo(-32, 0);
+        cr.curveTo(-28, -30, 14, -38, 44, -16);
+        cr.curveTo(52, -8, 54, 0, 54 + sway, 8);
+        cr.curveTo(46, -2, 40, -6, 32, 0);
+        cr.closePath();
+        fill(BLUE);
+        star(-6, -14, 5, GOLD, 0.2);
+        star(18, -17, 3.6, GOLD, -0.2);
+        box(-36, -6, 72, 12, 5.9, WHITE);
+        ell(54 + sway, 12, 7, 7, WHITE);
+    });
+}
+
+const COOKIE_BITES = [[10, -6], [-8, -8], [2, 6]];
+
+const PROPS = {
+    hug(a, p) {
+        const s = (p.grow - 1) * 2;
+        if (s > 0.05)
+            heart(0, a.my + 20, 17 * s * (1 + sin(p.t * 7) * 0.07), RED);
+    },
+    cookie(a, p) {
+        const eaten = max(0, floor((p.at - 0.6) / 0.75));
+        if (eaten > 3)
+            return;
+        const bites = COOKIE_BITES.slice(0, eaten);
+        const disc = (c, R) => poly(c, ...Array.from({length: 48}, (_, i) => {
+            const n = i / 48 * TAU;
+            let r = R;
+            while (r > 1 && bites.some(b => Math.hypot(cos(n) * r - b[0], sin(n) * r - b[1]) < 9))
+                r--;
+            return [cos(n) * r, sin(n) * r];
+        }));
+        at(0, a.my + 14, 0, 1, () => {
+            disc('#a86a32', 15.5);
+            disc(CRUMB, 13.5);
+            for (const [x, y] of [[-6, 3], [3, -3], [6, 6], [-3, -7], [0, 9]]) {
+                if (!bites.some(b => Math.hypot(x - b[0], y - b[1]) < 11))
+                    ell(x, y, 2.3, 2.1, '#5a2d18');
+            }
+        });
+    },
+    juggle(a, p) {
+        for (let i = 0; i < 3; i++) {
+            const s = p.at / 0.55 + i * 2 / 3, n = floor(s), f = s - n;
+            const x = lerp(a.L[0], a.R[0], n % 2 ? 1 - f : f);
+            const y = a.L[1] - 9 - 4 * 82 * f * (1 - f);
+            ell(x, y, 8, 8, FUN[i]);
+            faded(0.65, () => ell(x - 2.5, y - 3, 2.4, 1.8, WHITE));
+        }
+    },
+    party(a) {
+        at(a.R[0] + 3, a.R[1] - 4, 0.55, 1, () => {
+            poly(VIOLET, [0, 12], [-10, -12], [10, -12]);
+            line(4, GOLD, -5, -3, 5, -3);
+            ell(0, -13, 10, 3, '#5f45ae');
+        });
+    },
+    balloon(a, p) {
+        const [x, y] = a.R, X = x + 4 + sin(p.t * 2) * 4;
+        line(1.6, WHITE, x, y, x - 5, y - 20, X, y - 34);
+        poly(RED, [X - 4, y - 30], [X, y - 35], [X + 4, y - 30]);
+        ell(X, y - 55, 18, 22, RED);
+        ell(X - 6, y - 63, 4, 6, '#ff96a8', 0.4);
+    },
+    bubbles(a) {
+        const [x, y] = a.R;
+        line(2.6, VIOLET, x, y + 4, x + 4, y - 13);
+        oval(x + 6, y - 20, 7, 7);
+        stroke(2.6, VIOLET);
+    },
+    sleep(a, p) {
+        nightcap(a, p.t);
+        const s = 5 + sin(p.t * 1.6) * 3;
+        faded(0.7, () => ell(7 + s, a.my + 3, s, s, '#cdeafc'));
+        ell(6 + s * 0.7, a.my + 3 - s * 0.4, s * 0.25, s * 0.2, WHITE, -0.6);
+    },
+    skate() {
+        line(5, VIOLET, -46, -1, -38, 3.5, -28, 3.5);
+        line(5, VIOLET, -28, 3.5, 28, 3.5);
+        line(5, VIOLET, 28, 3.5, 38, 3.5, 46, -1);
+        for (const x of [-25, 25]) {
+            ell(x, 8, 4.6, 4.6, GOLD);
+            ell(x, 8, 1.6, 1.6, INK);
+        }
+    },
+    roast(a, p) {
+        const [x, y] = p.dir < 0 ? a.L : a.R, tipX = x + p.dir * 20, tipY = y - 9;
+        line(2.4, '#8a5a34', x, y, tipX + p.dir * 9, tipY - 2);
+        // White to golden, over the first 15 seconds.
+        const k = min(1, p.at / 15);
+        const mix = [255, 255, 255].map((v, i) => round(lerp(v, [217, 146, 66][i], k)));
+        const c = `#${mix.map(v => v.toString(16).padStart(2, '0')).join('')}`;
+        colors.delete(c);
+        box(tipX - 6, tipY - 6, 12, 11, 4, c);
+        colors.delete(c);
+        faded(0.6, () => ell(tipX - 2, tipY - 3, 2.4, 1.4, WHITE));
+    },
+};
+
+function rainbow(p) {
+    const grown = min(1, p.at / 1.5), left = min(1, max(0, (1 - p.k) * 5));
+    if (grown <= 0)
+        return;
+    cr.setLineCap(Cairo.LineCap.BUTT);
+    faded(left, () => [RED, '#ff9a3c', '#ffd84a', '#5cc98a', '#3fa7e0', VIOLET].forEach((c, i) => {
+        oval(0, p.y, 112 - i * 6, 112 - i * 6, 0, PI, PI + PI * grown);
+        stroke(6.4, c);
+    }));
+    cr.setLineCap(Cairo.LineCap.ROUND);
+}
+
+const PARTICLES = {
+    heart: q => heart(q.x, q.y, q.s, q.c, q.r),
+    star: q => star(q.x, q.y, q.s, q.c, q.r + q.t * 2),
+    dot: q => ell(q.x, q.y, q.s, q.s, q.c),
+    steam: q => ell(q.x, q.y, q.s * (0.6 + q.t), q.s * (0.6 + q.t), '#f2f2f2'),
+    note: q => at(q.x, q.y, q.r, 10, () => {
+        ell(-0.3, 0.7, 0.42, 0.32, q.c, -0.3);
+        line(0.2, q.c, 0.05, 0.65, 0.05, -0.8);
+        line(0.25, q.c, 0.05, -0.8, 0.5, -0.7, 0.6, -0.2);
+    }),
+    z: q => at(q.x, q.y, q.r, q.s, () => {
+        for (const [w, c] of [[0.42, WHITE], [0.2, BLUE]]) {
+            cr.newPath();
+            [[-0.4, -0.45], [0.4, -0.45], [-0.4, 0.45], [0.4, 0.45]].forEach(([x, y]) => cr.lineTo(x, y));
+            stroke(w, c);
+        }
+    }),
+    conf: q => at(q.x, q.y, q.r + q.t * 6, 1, () => {
+        const h = q.s * (0.2 + abs(cos(q.t * 9 + q.r * 9)));
+        rect(-q.s, -h / 2, q.s * 2, h, q.c);
+    }),
+    bubble(q) {
+        faded(0.25, () => ell(q.x, q.y, q.s, q.s, '#bfe5f8'));
+        oval(q.x, q.y, q.s, q.s);
+        stroke(1.4, WHITE);
+        ell(q.x - q.s * 0.35, q.y - q.s * 0.4, q.s * 0.24, q.s * 0.17, WHITE, -0.6);
+    },
+};
+
+function begin(context, width, half, above) {
+    cr = context;
+    alpha = 1;
+    cr.scale(width / (half * 2), width / (half * 2));
+    cr.translate(half, above);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    cr.setLineJoin(Cairo.LineJoin.ROUND);
+}
+
+// particles are in units relative to the feet, like everything else here.
+export function drawCharacter(context, width, who, p, wear, particles) {
+    begin(context, width, HALF, ABOVE);
+    if (p.shadow > 0)
+        faded(0.16, () => ell(p.x, 1, 44 * p.grow, 5, '#000000'));
+    if (p.rainbow)
+        rainbow(p);
+    cr.save();
+    cr.translate(p.x, 0);
+    cr.scale(p.grow, p.grow);
+    if (p.hang) {
+        // Upside down, swinging from the feet.
+        cr.translate(0, -90);
+        cr.rotate(PI + p.rot);
+    } else {
+        cr.translate(0, -45);
+        cr.rotate(p.rot);
+        cr.translate(0, 45);
+    }
+    cr.scale(p.sx, p.sy);
+    cr.save();
+    cr.translate(0, p.sit ? 9 : 0);
+    const anchors = CAST[who](p);
+    if (p.prop !== 'sleep')
+        (WEAR[wear] ?? WEAR.none)(anchors, p.t);
+    cr.restore();
+    if (p.sit && anchors.feet)
+        soles(anchors.feet, p);
+    cr.translate(0, p.sit ? 9 : 0);
+    PROPS[p.prop]?.(anchors, p);
+    cr.restore();
+    for (const q of particles) {
+        // Fade near the canvas edge, so nothing is cut off in a hard line.
+        const edge = min(1, max(0, (HALF - 6 - abs(q.x)) / 16), max(0, (q.y + ABOVE - 8) / 16));
+        faded(min(1, (q.life - q.t) * 2.5) * edge, () => PARTICLES[q.kind](q));
+    }
+    cr = null;
+}
+
+function flame(h, w, c, t, n) {
+    const lean = sin(t * 9 + n) * 3;
+    cr.newPath();
+    cr.moveTo(0, 0);
+    cr.curveTo(-w * 1.3, -2, -w, -h * 0.5, lean, -h);
+    cr.curveTo(w, -h * 0.5, w * 1.3, -2, 0, 0);
+    fill(c);
+}
+
+// The camp is a tent and a fire, drawn apart because only the fire changes all the time.
+// grow and fire run from 0 to 1.
+export function drawTent(context, width, {grow, t}) {
+    begin(context, width, TENT.half, TENT.above);
+    cr.scale(0.6 + grow * 0.4, grow);
+    faded(0.16, () => ell(4, 1, 82, 6, '#000000'));
+    poly('#2f8f8a', [-22, -112], [14, -120], [82, 0], [50, 0]);
+    poly('#46b5ad', [-76, 0], [-14, -118], [56, 0]);
+    poly('#ffe9b8', [-51, -47], [-39, -70], [15, -70], [28.6, -47]);
+    poly('#234a55', [-34, 0], [-14, -84], [18, 0]);
+    poly('#7fd3cb', [-34, 0], [-14, -84], [-24, -30], [-44, 0]);
+    poly('#7fd3cb', [18, 0], [-14, -84], [4, -30], [30, 0]);
+    line(3, '#8a5a34', -14, -116, -14, -138);
+    poly(RED, [-13, -138], [10 + sin(t * 4) * 2, -131], [-13, -124]);
+    cr = null;
+}
+
+export function drawFire(context, width, {grow, fire, t}) {
+    begin(context, width, FIRE.half, FIRE.above);
+    cr.save();
+    cr.scale(grow, grow);
+    const flicker = 1 + sin(t * 11) * 0.06 + sin(t * 17) * 0.05;
+    faded(0.13 * fire, () => ell(0, -14, 62 * flicker, 40 * flicker, GOLD));
+    for (const x of [-20, -7, 7, 20])
+        ell(x, 0, 8, 5.5, x < 0 ? '#8d8f98' : '#777a84');
+    cr.save();
+    cr.translate(0, -5);
+    const f = 0.35 + fire * 0.65;
+    flame(50 * f * flicker, 17 * f, '#ff7a3c', t, 0);
+    flame(35 * f * flicker, 12 * f, GOLD, t, 1.4);
+    flame(19 * f * flicker, 7 * f, '#fff3c4', t, 2.6);
+    cr.restore();
+    line(8, '#7a4a2a', -19, -3, 17, -10);
+    line(8, '#935d36', 19, -3, -17, -10);
+    cr.restore();
+    for (let i = 0; i < 4; i++) {
+        const k = (t * 0.45 + i / 4) % 1;
+        faded((1 - k) * fire * grow, () => ell(sin(i * 9 + t * 2) * 12, -45 - k * 70, 1.8, 1.8, GOLD));
+    }
+    cr = null;
+}
+
+export const BALL = 15;
+export function drawBall(context, width, spin) {
+    begin(context, width, BALL, BALL);
+    cr.rotate(spin);
+    ell(0, 0, 14, 14, WHITE);
+    [RED, GOLD, '#3fa7e0'].forEach((c, i) => {
+        cr.newPath();
+        cr.moveTo(0, 0);
+        cr.arc(0, 0, 14, i * TAU / 3, i * TAU / 3 + PI / 3);
+        cr.closePath();
+        fill(c);
+    });
+    ell(0, 0, 3.4, 3.4, WHITE);
+    cr = null;
+}
