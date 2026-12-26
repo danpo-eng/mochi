@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1' # Every Monday, so a system update that breaks Mochi is noticed.
 
 permissions:
   contents: read
@@ -45,6 +47,9 @@ jobs:
               registry.fedoraproject.org/fedora:43       # GNOME 49
               docker.io/library/ubuntu:26.04             # GNOME 50
             )
+          fi
+          if [[ $EVENT == schedule ]]; then
+            bases+=(docker.io/library/archlinux:latest)  # Always the newest GNOME
           fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           echo "bases=$(jq -cn '$ARGS.positional' --args "${bases[@]}")" >> "$GITHUB_OUTPUT"
