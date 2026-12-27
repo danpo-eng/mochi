@@ -34,7 +34,18 @@ wants() {
     return 1
 }
 
-# session NAME TESTS LIMIT SHELL_OPTIONS... runs the wanted tests of this session.
+# Tests mostly wait for Mochi, so several desktops fit on one computer. MOCHI_TEST_JOBS sets how many.
+jobs=${MOCHI_TEST_JOBS:-$(nproc)}
+[[ $jobs -le 4 ]] || jobs=4
+running=0
+
+# Waits for one session to end. Each one reports with its exit status.
+collect() {
+    wait -n || failed=1
+    running=$((running - 1))
+}
+
+# session NAME TESTS LIMIT SHELL_OPTIONS... starts the wanted tests of this session.
 session() {
     local name=$1 tests=$2 limit=$3 test chosen=
     shift 3
@@ -43,17 +54,25 @@ session() {
             chosen+=,$test
         fi
     done
-    [[ -z $chosen ]] || run "$name" "${chosen#,}" "$limit" "$@"
+    [[ -n $chosen ]] || return
+    [[ $running -lt $jobs ]] || collect
+    # The report is printed in one piece, so parallel sessions do not get mixed up.
+    (run "$name" "${chosen#,}" "$limit" "$@" > "$out/$name.txt" 2>&1; cat "$out/$name.txt"; exit "$failed") &
+    running=$((running + 1))
 }
 
-session main commands/file-watchers,day/moments,acts/sleep/sleep,commands/play,commands/doctor,looks/colors,acts/acts,acts/rocket/rocket,acts/sit/carving,acts/feelings/pick-up,acts/feelings/touch,acts/feelings/temper,acts/tricks/stunts,acts/friends/visit,desktop/on-and-off,desktop/windows,desktop/fullscreen,desktop/overview,looks/bubbles,desktop/scaling 900 --virtual-monitor 1280x800
+# The longest come first, so nothing long is left for the end.
+session day day/day 600 --virtual-monitor 1920x1080
+session visits acts/friends/visit,desktop/on-and-off,desktop/windows,desktop/fullscreen 600 --virtual-monitor 1280x800
+session acts acts/acts,acts/rocket/rocket,acts/sit/carving,acts/feelings/pick-up,acts/feelings/touch,acts/feelings/temper,acts/tricks/stunts 600 --virtual-monitor 1280x800
+session rest commands/file-watchers,day/moments,acts/sleep/sleep,commands/play,commands/doctor,looks/colors,desktop/overview,looks/bubbles,desktop/scaling 600 --virtual-monitor 1280x800
 session small acts/feelings/touch,acts/feelings/temper,looks/bubbles 300 --virtual-monitor 1024x600
 session large acts/feelings/touch,acts/feelings/temper,desktop/scaling 300 --virtual-monitor 3840x2160
 session monitors desktop/monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080
-session day day/day 600 --virtual-monitor 1920x1080
 
 # Takes long, so it only runs when it is asked for.
 [[ $wanted != *,day/soak,* ]] || run soak day/soak 3600 --virtual-monitor 1280x800
 
+while [[ $running -gt 0 ]]; do collect; done
 [[ $failed == 0 ]] && echo "All tests passed." || echo "Some tests failed. Details are in $out"
 exit "$failed"
