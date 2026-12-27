@@ -2,7 +2,7 @@ import type {Character} from './character.js';
 
 export type Point = [x: number, y: number];
 
-export type Friend = 'sunny' | 'pinch' | 'pixel';
+export type Friend = 'sunny' | 'pinch';
 export type Who = 'mochi' | Friend;
 
 export type Outfit = 'none' | 'phones' | 'party' | 'beanie' | 'flower';
