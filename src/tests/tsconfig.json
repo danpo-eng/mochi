@@ -1,9 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "types": ["@girs/gjs/dom", "@girs/gnome-shell/ambient", "@girs/gnome-shell/extensions/global", "@girs/gtk-4.0/ambient"],
-    "rootDir": "..",
-    "outDir": "../../dist/tests"
-  },
-  "include": ["**/*.ts"]
-}
