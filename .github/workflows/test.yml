@@ -28,18 +28,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: src/tests/run/pick-test.sh
+      - run: src/testing/run/pick-test.sh
       - id: pick
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # One maintained distro per GNOME version. 45 and 47 only shipped in Fedora releases that
-          # have ended, whose archives are slow, so test those by hand: src/tests/run/containers.sh
+          # have ended, whose archives are slow, so test those by hand: src/testing/run/containers.sh
           oldest=docker.io/library/ubuntu:24.04          # GNOME 46
           newest=registry.fedoraproject.org/fedora:45    # GNOME 51
           bases=("$oldest" "$newest")
-          tests=$(src/tests/run/pick.sh "${BASE:-none}")
+          tests=$(src/testing/run/pick.sh "${BASE:-none}")
           if [[ $EVENT != pull_request ]]; then
             [[ $tests == none ]] || tests=all
             bases+=(
@@ -78,7 +78,7 @@ jobs:
       - name: Test in a container
         env:
           MOCHI_TEST_SUITES: ${{ needs.pick.outputs.tests }}
-        run: src/tests/run/containers.sh ${{ matrix.base }}
+        run: src/testing/run/containers.sh ${{ matrix.base }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -1,4 +1,4 @@
-import type {Habit} from './types.js';
+import type {Habit} from './core/types.js';
 
 // Make it yours. Log out and back in after a change.
 export const NAME = '';         // your name for greetings; empty = first name from your user account
@@ -7,7 +7,6 @@ export const BODY_WIDTH = 80;   // Mochi's size in pixels
 // Waits in minutes, picked at random between the two numbers.
 export const PESTER_MINUTES: [number, number] = [30, 60]; // hovers near your pointer wanting attention
 export const VISIT_MINUTES: [number, number] = [30, 50];  // friends come to play
-
 export const SULK_SECONDS = 90; // calms down alone after this, if there is no cookie
 export const HARD_THROW = 1100; // pixels per second
 
