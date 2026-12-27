@@ -395,7 +395,7 @@ export default class MochiTest extends Extension {
         const [, listed] = GLib.file_get_contents(`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`);
         const names = new TextDecoder().decode(listed).match(/things="([^"]*)"/)?.[1].split(' ') ?? [];
         const missing = TRICKS.filter(k => !names.includes(k));
-        const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends', 'camp'].some(known => known === k));
+        const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends'].some(known => known === k));
         check('mochi play knows every trick', !missing.length && !unknown.length, `${missing} ${unknown}`);
         const ask = (name: string) => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'play', name], Gio.SubprocessFlags.NONE);
@@ -410,8 +410,8 @@ export default class MochiTest extends Extension {
         bedtime('off');
         await until(() => !e.config.night, 5);
         await this._reset('idle');
-        ask('camp');
-        check('mochi play camp starts camping', await until(() => e.show?.phase, 5));
+        ask('friends');
+        check('mochi play friends starts a visit', await until(() => e.show?.phase, 5));
         await sleep(1);
         const {show} = e;
         ask('friends');
@@ -445,19 +445,6 @@ export default class MochiTest extends Extension {
         const command = (...words: string[]) => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, ...words], Gio.SubprocessFlags.NONE);
         const hour = (add: number) => `${(new Date().getHours() + add + 24) % 24}:00`;
-        await this._reset('nap');
-        mochi.length = 4.4;
-        check('falls asleep for a nap', await until(() => mochi.move === 'sleep', 6), mochi.move);
-        check('a nap ends within a minute', mochi.length >= 30 && mochi.length <= 60, mochi.length);
-        await sleep(1);
-        check('naps in the bed', mochi.pose.bed === 1 && mochi.pose.cover === 1);
-        mochi._rub = 300;
-        mochi._stroke(0, 0);
-        check('the pointer does not end a nap', mochi.move === 'sleep', mochi.move);
-        mochi.length = 0;
-        check('gets up after a nap', await until(() => mochi.move === 'getup', 2), mochi.move);
-        check('and the bed goes away after a nap', await until(() => mochi.pose.bed === 0, 4));
-        await this._reset('idle');
         command('sleep', hour(-1), hour(2));
         check('mochi sleep is picked up', await until(() => e.config.isNight, 5));
         const picture = (name: string) => {
@@ -566,7 +553,7 @@ export default class MochiTest extends Extension {
         const hours = 8, step = 0.1;
         GLib.source_remove(e._timer ?? 0);
         e._timer = null;
-        const time: Partial<Record<MoveName, number>> = {}, events = {visit: 0, camp: 0, pester: 0};
+        const time: Partial<Record<MoveName, number>> = {}, events = {visit: 0, pester: 0};
         let talking = 0, bubbles = 0, wasTalking = false, angry = 0, showing = 0;
         const start = e.start.bind(e);
         e.start = (name: EventName) => {
@@ -594,13 +581,14 @@ export default class MochiTest extends Extension {
         for (const [move, seconds] of (Object.entries(time) as [string, number][]).sort((a, b) => b[1] - a[1]).slice(0, 12))
             log(`  ${share(seconds)} ${move}`);
         log(`  per hour: ${Object.entries(events).map(([k, n]) => `${(n / hours).toFixed(1)} ${k}`).join(', ')}, ${(bubbles / hours).toFixed(0)} bubbles`);
-        const calm = (['sit', 'sleep', 'idle', 'nap', 'getup', 'campsit', 'campsleep'] as MoveName[]).reduce((sum, k) => sum + (time[k] ?? 0), 0);
+        const calm = (['sit', 'idle'] as MoveName[]).reduce((sum, k) => sum + (time[k] ?? 0), 0);
         check('is calm for more than half of the day', calm / total > 0.5, share(calm));
         check('but also moves around a lot', calm / total < 0.88, share(calm));
         check('talks little', talking / total < 0.1, share(talking));
         check('pesters at most three times an hour', events.pester / hours <= 3, events.pester);
-        check('friends and camping stay occasional', showing / total < 0.15, share(showing));
-        check('there is a campfire at least every hour', events.camp / hours >= 1, events.camp);
+        check('friends stay occasional', showing / total < 0.15, share(showing));
+        check('friends come at least once an hour', events.visit / hours >= 1, events.visit);
+        check('never sleeps during the day', !time.night && !time.bedtime);
         check('is never angry without a reason', angry === 0);
     }
 
@@ -611,7 +599,7 @@ export default class MochiTest extends Extension {
         for (const name of (Object.keys(MOVES) as MoveName[]).filter(k => MOVES[k].motion !== 'travel' && !skipped.includes(k))) {
             const mochi = await this._reset(name);
             await sleep(1);
-            if (['sit', 'sleep', 'hug', 'balloon', 'sulk'].includes(name))
+            if (['sit', 'hug', 'balloon', 'sulk'].includes(name))
                 await screenshot(`move-${name}`, Math.round(mochi.x - 130), Math.round(global.stage.height - 230), 260, 230);
         }
         check('every move plays', true);
@@ -628,7 +616,7 @@ export default class MochiTest extends Extension {
         const {mouse} = this;
         const stuck: string[] = [];
         const starts: Partial<Record<MoveName, number>> = {
-            idle: 0, sit: 0, walk: 0, nap: 0, sleep: 0, night: 0, getup: 0, build: 0, hop: 0, dance: 0, balloon: 0, splat: 0,
+            idle: 0, sit: 0, walk: 0, bedtime: 0, night: 0, morning: 0, build: 0, hop: 0, dance: 0, balloon: 0, splat: 0,
             rocket: 200, float: 200, pester: 200, hang: 300,
         };
         for (const [move, height] of Object.entries(starts) as [MoveName, number][]) {
@@ -659,11 +647,11 @@ export default class MochiTest extends Extension {
         }
         check('always falls when let go', stuck.length === 0, stuck.join('; '));
 
-        const mochi = await this._reset('sleep');
+        const mochi = await this._reset('idle');
         mouse.press(); // Away from Mochi: only the pressed button matters here.
         await sleep(0.1);
         for (let i = 0; i < 2; i++) {
-            mochi.play(i ? 'idle' : 'sleep');
+            mochi.play(i ? 'idle' : 'night');
             mochi._press = {px: -100, py: -100, x: mochi.x, h: 200};
             mochi._heldStep(0.03);
             mochi._press = null;
@@ -671,25 +659,22 @@ export default class MochiTest extends Extension {
             mochi._letGo();
         }
         mouse.release();
-        // Checked on landing, because Mochi may also pick a nap by chance later.
         await until(() => !mochi.air, 5);
-        check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'nap', mochi.move);
+        check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'bedtime', mochi.move);
 
-        for (const move of ['nap', 'bedtime'] as const) {
-            await this._reset(move);
-            await mouse.tap(mochi);
-            check(`a tap does not stop ${move}`, mochi.move === move && mochi.bubble.visible, mochi.move);
-            await mouse.throw(mochi, 60, -60);
-            mouse.move(...this._corner());
-            await until(() => !mochi.air, 5);
-            check(`being picked up does not stop ${move}`, mochi.move === move, mochi.move);
-        }
-        await this._reset('sleep');
-        mochi._backToBed = 'nap';
+        await this._reset('bedtime');
+        await mouse.tap(mochi);
+        check('a tap does not stop going to bed', mochi.move === 'bedtime' && mochi.bubble.visible, mochi.move);
+        await mouse.throw(mochi, 60, -60);
+        mouse.move(...this._corner());
+        await until(() => !mochi.air, 5);
+        check('being picked up does not stop going to bed', mochi.move === 'bedtime', mochi.move);
+        await this._reset('idle');
+        mochi._backToBed = true;
         mochi._letGo();
         mochi._crashed = true;
         await until(() => !mochi.air, 5);
-        check('bumping into a wall does not end a nap', mochi.move === 'nap', mochi.move);
+        check('bumping into a wall does not wake Mochi', mochi.move === 'bedtime', mochi.move);
 
         await this._reset('rocket');
         mochi.h = 300;
@@ -805,7 +790,6 @@ export default class MochiTest extends Extension {
         const before = actors();
         for (const [kind, phases] of [
             ['visit', ['arrive', 'hello', 'ball', 'dance', 'chase', 'laugh', 'goodbye', 'leave']],
-            ['camp', ['arrive', 'build', 'roast', 'sleep', 'wake', 'pack', 'goodbye', 'leave']],
         ] as [EventName, string[]][]) {
             await this._reset();
             this.extension.start(kind);
@@ -815,7 +799,7 @@ export default class MochiTest extends Extension {
                 return check(`${kind} starts`, false);
             const finished = await until(() => {
                 seen.add(show.phase);
-                if (['roast', 'ball'].includes(show.phase) && show.t > 5 && !seen.has('photo')) {
+                if (show.phase === 'ball' && show.t > 5 && !seen.has('photo')) {
                     seen.add('photo');
                     const {x, width} = workArea();
                     const left = Math.max(x, Math.min(x + width - 700, Math.round(show.middle - 350)));
@@ -844,7 +828,6 @@ export default class MochiTest extends Extension {
         await sleep(0.5);
         for (const [name, start, seconds] of [
             ['a visit', () => this.extension.start('visit'), 6],
-            ['camping', () => this.extension.start('camp'), 10],
             ['a drag', async () => {
                 const [x, y] = await this.mouse.grab(this.mochi);
                 this.mouse.move(x + 40, y - 150);
@@ -1020,11 +1003,9 @@ export default class MochiTest extends Extension {
         const end = GLib.get_monotonic_time() + minutes * 60e6;
         const samples: number[] = [];
         while (GLib.get_monotonic_time() < end) {
-            for (const kind of ['visit', 'camp'] as const) {
-                await this._reset();
-                this.extension.start(kind);
-                await until(() => !this.extension.show, 200);
-            }
+            await this._reset();
+            this.extension.start('visit');
+            await until(() => !this.extension.show, 200);
             for (let i = 0; i < 10; i++) {
                 Main.extensionManager.disableExtension(UUID);
                 await until(() => !this.extension?.mochi, 5);

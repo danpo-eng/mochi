@@ -8,9 +8,6 @@ import type {DrawnParticle, Eyes, Outfit, ParticleKind, Point, Pose, Prop, Who} 
 export const HALF = 120;
 export const ABOVE = 172;
 export const BELOW = 14;
-export const SCENE = {half: 315};
-export const TENT = {x: -228, half: 90, above: 145, below: 10};
-export const FIRE = {half: 80, above: 125, below: 10};
 
 const TAU = Math.PI * 2;
 const {sin, cos, abs, min, max, floor, round, PI} = Math;
@@ -539,18 +536,6 @@ const PROPS: Record<Prop, (a: Anchors, p: Pose) => void> = {
             ell(x, 8, 1.6, 1.6, INK);
         }
     },
-    roast(a, p) {
-        const [x, y] = p.dir < 0 ? a.L : a.R, tipX = x + p.dir * 20, tipY = y - 9;
-        line(2.4, '#8a5a34', x, y, tipX + p.dir * 9, tipY - 2);
-        // White to golden, over the first 15 seconds.
-        const k = min(1, p.at / 15);
-        const mix = [255, 255, 255].map((v, i) => round(lerp(v, [217, 146, 66][i], k)));
-        const c = `#${mix.map(v => v.toString(16).padStart(2, '0')).join('')}`;
-        colors.delete(c);
-        box(tipX - 6, tipY - 6, 12, 11, 4, c);
-        colors.delete(c);
-        faded(0.6, () => ell(tipX - 2, tipY - 3, 2.4, 1.4, WHITE));
-    },
 };
 
 function rainbow(p: Pose): void {
@@ -772,54 +757,6 @@ function flame(h: number, w: number, c: string, t: number, n: number): void {
     cr.curveTo(-w * 1.3, -2, -w, -h * 0.5, lean, -h);
     cr.curveTo(w, -h * 0.5, w * 1.3, -2, 0, 0);
     fill(c);
-}
-
-export interface CampLook {
-    grow: number;
-    fire: number;
-    t: number;
-}
-
-// The camp is a tent and a fire, drawn apart because only the fire changes all the time.
-// grow and fire run from 0 to 1.
-export function drawTent(context: Cairo.Context, width: number, {grow, t}: CampLook): void {
-    begin(context, width, TENT.half, TENT.above);
-    cr.scale(0.6 + grow * 0.4, grow);
-    faded(0.16, () => ell(4, 1, 82, 6, '#000000'));
-    poly('#2f8f8a', [-22, -112], [14, -120], [82, 0], [50, 0]);
-    poly('#46b5ad', [-76, 0], [-14, -118], [56, 0]);
-    poly('#ffe9b8', [-51, -47], [-39, -70], [15, -70], [28.6, -47]);
-    poly('#234a55', [-34, 0], [-14, -84], [18, 0]);
-    poly('#7fd3cb', [-34, 0], [-14, -84], [-24, -30], [-44, 0]);
-    poly('#7fd3cb', [18, 0], [-14, -84], [4, -30], [30, 0]);
-    line(3, '#8a5a34', -14, -116, -14, -138);
-    poly(RED, [-13, -138], [10 + sin(t * 4) * 2, -131], [-13, -124]);
-    cr = NOTHING;
-}
-
-export function drawFire(context: Cairo.Context, width: number, {grow, fire, t}: CampLook): void {
-    begin(context, width, FIRE.half, FIRE.above);
-    cr.save();
-    cr.scale(grow, grow);
-    const flicker = 1 + sin(t * 11) * 0.06 + sin(t * 17) * 0.05;
-    faded(0.13 * fire, () => ell(0, -14, 62 * flicker, 40 * flicker, GOLD));
-    for (const x of [-20, -7, 7, 20])
-        ell(x, 0, 8, 5.5, x < 0 ? '#8d8f98' : '#777a84');
-    cr.save();
-    cr.translate(0, -5);
-    const f = 0.35 + fire * 0.65;
-    flame(50 * f * flicker, 17 * f, '#ff7a3c', t, 0);
-    flame(35 * f * flicker, 12 * f, GOLD, t, 1.4);
-    flame(19 * f * flicker, 7 * f, '#fff3c4', t, 2.6);
-    cr.restore();
-    line(8, '#7a4a2a', -19, -3, 17, -10);
-    line(8, '#935d36', 19, -3, -17, -10);
-    cr.restore();
-    for (let i = 0; i < 4; i++) {
-        const k = (t * 0.45 + i / 4) % 1;
-        faded((1 - k) * fire * grow, () => ell(sin(i * 9 + t * 2) * 12, -45 - k * 70, 1.8, 1.8, GOLD));
-    }
-    cr = NOTHING;
 }
 
 export const BALL = 15;

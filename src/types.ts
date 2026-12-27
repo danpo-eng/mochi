@@ -6,10 +6,10 @@ export type Who = 'mochi' | Friend;
 export type Outfit = 'none' | 'phones' | 'party' | 'beanie' | 'flower';
 export type Eyes = 'open' | 'shut' | 'happy' | 'heart' | 'star' | 'dizzy' | 'wide' | 'angry';
 export type Mouth = 'smile' | 'open' | 'o' | 'yawn' | 'chew' | 'frown';
-export type Prop = 'hug' | 'cookie' | 'juggle' | 'party' | 'balloon' | 'bubbles' | 'sleep' | 'skate' | 'roast';
+export type Prop = 'hug' | 'cookie' | 'juggle' | 'party' | 'balloon' | 'bubbles' | 'sleep' | 'skate';
 
-export type Habit = 'sit' | 'nap' | 'walk' | 'idle' | 'trick' | 'fly';
-export type EventName = 'pester' | 'visit' | 'camp';
+export type Habit = 'sit' | 'walk' | 'idle' | 'trick' | 'fly';
+export type EventName = 'pester' | 'visit';
 
 // Tricks that start on the spot, and tricks that need to get somewhere first.
 export type SpotTrick =
@@ -19,10 +19,10 @@ export type Trick = SpotTrick | TravelTrick;
 
 export type MoveName =
     | Trick
-    | 'idle' | 'sit' | 'walk' | 'hop' | 'pet' | 'wave' | 'stretch' | 'splat' | 'dizzy' | 'sulk' | 'cookie'
-    | 'nap' | 'sleep' | 'getup' | 'bedtime' | 'night' | 'morning'
+    | 'idle' | 'sit' | 'walk' | 'hop' | 'pet' | 'wave' | 'splat' | 'dizzy' | 'sulk' | 'cookie'
+    | 'bedtime' | 'night' | 'morning'
     | 'build' | 'rocket' | 'float' | 'pester'
-    | 'ready' | 'toss' | 'groove' | 'laugh' | 'roast' | 'campsit' | 'campsleep';
+    | 'ready' | 'toss' | 'groove' | 'laugh';
 
 // How a body is drawn at one moment.
 export interface Pose {

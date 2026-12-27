@@ -136,7 +136,7 @@ export class Character {
     _sayAgain = 0;
     _rub = 0;
     _rubFrom: Point | null = null;
-    _backToBed: 'nap' | 'bedtime' | null = null;
+    _backToBed = false;
     _bed = 0;
     _cover = 0;
     _blinkAt = between(1, 4);
@@ -225,12 +225,12 @@ export class Character {
     }
 
     get asleep(): boolean {
-        return ['night', 'sleep'].includes(this.move);
+        return this.move === 'night';
     }
 
     // Asleep or on the way there. Nothing you do with the pointer keeps Mochi up.
     get inBed(): boolean {
-        return this.asleep || ['bedtime', 'nap'].includes(this.move);
+        return this.asleep || this.move === 'bedtime';
     }
 
     get calm(): boolean {
@@ -515,10 +515,7 @@ export class Character {
             this._annoyed = this.clock - this._pesteredAt < 8;
             this._vx = this._vh = 0;
             // Caught again before landing, Mochi is still on the way to bed.
-            this._backToBed = match(this.move)
-                .with('night', 'bedtime', () => 'bedtime' as const)
-                .with('sleep', 'nap', () => 'nap' as const)
-                .otherwise(() => this._backToBed);
+            this._backToBed ||= this.inBed;
             this.play('idle');
             this.say(match(this._mood)
                 .with('angry', () => 'Put me DOWN.')
@@ -583,7 +580,7 @@ export class Character {
         this.air = false;
         this._spin = this._spinRate = this._vx = this._vh = 0;
         this._land();
-        this._backToBed = null;
+        this._backToBed = false;
     }
 
     _land(): void {
@@ -598,7 +595,7 @@ export class Character {
                 for (let i = 0; i < 8; i++)
                     this.puff('star', between(-50, 50), -14, between(-70, 70), between(-90, -30), {c: '#ffc93c', g: 120, s: between(4, 7)});
             })
-            .with({bed: P.nonNullable}, ({bed}) => this.play(bed))
+            .with({bed: true}, () => this.play('bedtime'))
             .with({crashed: true}, () => {
                 this.play('dizzy');
                 this.say(pick(['Whoa… two of you!', 'Again! Again!']), 2.2);
@@ -643,8 +640,8 @@ export class Character {
 
     _bedStep(dt: number): void {
         const inBed = this.inBed ||
-            ['morning', 'getup'].includes(this.move) && this.t < 1.8;
-        const tucked = this.asleep || ['bedtime', 'nap'].includes(this.move) && this.t > 3.7;
+            this.move === 'morning' && this.t < 1.8;
+        const tucked = this.asleep || this.move === 'bedtime' && this.t > 3.7;
         const towards = (value: number, on: boolean, speed: number) => clamp(value + (on ? dt : -dt) * speed, 0, 1);
         this._bed = this.held || this.air ? 0 : towards(this._bed, inBed, 1.6);
         this._cover = towards(this._cover, tucked, 1.8);

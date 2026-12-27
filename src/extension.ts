@@ -12,8 +12,8 @@ import {Battery} from './battery.js';
 import type {BatteryEvent} from './battery.js';
 import {Config} from './config.js';
 import {TRICKS, between, clamp, isTrick, pick} from './moves.js';
-import {Camp, Visit} from './shows.js';
-import {CAMP_MINUTES, HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './settings.js';
+import {Visit} from './shows.js';
+import {HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './settings.js';
 import type {EventName, Trick} from './types.js';
 
 const FAST_MS = 33;
@@ -27,8 +27,8 @@ const HINT_SECONDS = 12;
 const HINT_LIMIT = 50; // seconds, then Mochi stops teaching
 // Dancing is half as likely as any other trick.
 const OFTEN = [...TRICKS, ...TRICKS.filter(k => k !== 'dance')];
-const EVENTS: Record<EventName, [number, number]> = {pester: PESTER_MINUTES, visit: VISIT_MINUTES, camp: CAMP_MINUTES};
-const EVENT_NAMES: EventName[] = ['pester', 'visit', 'camp'];
+const EVENTS: Record<EventName, [number, number]> = {pester: PESTER_MINUTES, visit: VISIT_MINUTES};
+const EVENT_NAMES: EventName[] = ['pester', 'visit'];
 
 function weighted<K extends string>(table: Record<K, number>): K {
     const entries = Object.entries(table) as [K, number][];
@@ -55,8 +55,8 @@ export default class MochiExtension extends Extension {
     declare battery: Battery;
     declare _notifications: Gio.Settings;
     clock = 0;
-    show: Visit | Camp | null = null;
-    due: Record<EventName, number> = {pester: 0, visit: 0, camp: 0};
+    show: Visit | null = null;
+    due: Record<EventName, number> = {pester: 0, visit: 0};
     _hint = 0;
     _hintAt = 0;
     _year = 0;
@@ -121,9 +121,6 @@ export default class MochiExtension extends Extension {
     start(name: EventName): void {
         match(name)
             .with('pester', () => this.mochi.pester())
-            .with('camp', () => {
-                this.show = new Camp(this.mochi);
-            })
             .with('visit', () => {
                 this.show = new Visit(this.mochi);
             })
@@ -191,7 +188,6 @@ export default class MochiExtension extends Extension {
         this.mochi.onTouch?.();
         match(wish)
             .with('friends', () => this.start('visit'))
-            .with('camp', () => this.start('camp'))
             .with('fly', () => this.mochi.flyAround())
             .when(isTrick, trick => this.trick(trick))
             .otherwise(() => {}); // The mochi command only passes on what it knows.
@@ -224,7 +220,6 @@ export default class MochiExtension extends Extension {
             .with({habit: 'fly', quiet: false}, () => this.mochi.flyAround())
             .with({habit: 'trick', quiet: false}, () => this.trick())
             .with({habit: 'fly'}, {habit: 'trick'}, () => this.mochi.play('sit'))
-            .with({habit: 'nap'}, () => this.mochi.play('nap'))
             .with({habit: 'sit'}, {habit: 'idle'}, ({habit}) => {
                 this.mochi.play(habit);
                 if (!quiet && Math.random() < 0.15)
@@ -266,7 +261,7 @@ export default class MochiExtension extends Extension {
     _pace(): number {
         if (!this.mochi.calm || this.show && !this.show.calm)
             return FAST_MS;
-        return ['sleep', 'night'].includes(this.mochi.move) ? SLEEP_MS : CALM_MS;
+        return this.mochi.asleep ? SLEEP_MS : CALM_MS;
     }
 
     _tick(): void {

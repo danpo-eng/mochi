@@ -8,7 +8,7 @@ import {attempt, report} from './errors.js';
 
 // The "mochi" command writes these small files. Watching them means no logging out after a change.
 const FOLDER = GLib.build_filenamev([GLib.get_user_config_dir(), 'mochi']);
-const NIGHT = '23:00 7:00';
+const NIGHT = '22:00 7:00';
 
 type FileName = 'color' | 'wear' | 'sleep' | 'play' | 'met';
 
