@@ -2,7 +2,8 @@ import Cairo from 'cairo';
 
 import {match} from 'ts-pattern';
 
-import type {DrawnParticle, Eyes, Outfit, ParticleKind, Point, Pose, Prop, Who} from './types.js';
+import {ballAt} from './pastimes.js';
+import type {DrawnParticle, Eyes, Figure, Outfit, ParticleKind, Point, Pose, Prop, Who} from './types.js';
 
 // Units: Mochi is about 100 wide and 89 tall, with its feet at (0, 0) and up negative.
 export const HALF = 120;
@@ -465,11 +466,82 @@ function nightcap(a: Anchors, t: number): void {
 
 const COOKIE_BITES = [[10, -6], [-8, -8], [2, 6]];
 
+// Little wooden figures, about 26 high and standing on y = 0. Each is drawn twice: first a bit
+// bigger in dark wood, which leaves an outline around the light one.
+const DARK_WOOD = '#7a4a26', LIGHT_WOOD = '#f2d3a0';
+const SHAPES: Record<Figure, (c: string, more: number) => void> = {
+    heart: (c, more) => heart(0, -13, 13 + more, c),
+    star: (c, more) => star(0, -13, 15 + more * 1.6, c),
+    cat(c, more) {
+        line(3 + more * 2, c, 8, -4, 16, -5, 13, -14);
+        ell(0, -8, 9 + more, 8.5 + more, c);
+        ell(0, -19, 8 + more, 7 + more, c);
+        for (const d of [-1, 1])
+            poly(c, [(7.5 + more) * d, -19], [(6.5 + more) * d, -30 - more], [(1 - more) * d, -24 - more]);
+    },
+    mochi(c, more) {
+        for (const d of [-1, 1])
+            box(5 * d - 3 - more, -5, 6 + more * 2, 5 + more, 2, c);
+        ell(0, -13, 13.5 + more, 11 + more, c);
+    },
+};
+const FACES: Partial<Record<Figure, number>> = {cat: -19, mochi: -14};
+
+function woodenFigure(figure: Figure): void {
+    SHAPES[figure](DARK_WOOD, 1.6);
+    SHAPES[figure](LIGHT_WOOD, 0);
+    const face = FACES[figure];
+    if (face === undefined)
+        return;
+    for (const d of [-1, 1])
+        ell(4 * d, face, 1.4, 1.9, DARK_WOOD);
+    line(1.3, DARK_WOOD, -2, face + 3.5, 0, face + 5.5, 2, face + 3.5);
+}
+
+// The figure appears from the top, and what is not carved yet is still a block.
+function carved(figure: Figure, made: number): void {
+    const edge = lerp(-34, 0, made);
+    cr.save();
+    cr.rectangle(-24, -40, 48, edge + (edge < -2 ? 40 : 43));
+    cr.clip();
+    woodenFigure(figure);
+    cr.restore();
+    if (edge > -2)
+        return;
+    box(-16.6, edge - 1.6, 33.2, 3.2 - edge, min(4, -edge / 2), DARK_WOOD);
+    box(-15, edge, 30, -edge, min(3, -edge / 2), LIGHT_WOOD);
+    line(1.2, '#d9ab6c', -10, edge * 0.35, 9, edge * 0.3);
+    line(1.2, '#d9ab6c', -8, edge * 0.7, 11, edge * 0.65);
+}
+
 const PROPS: Record<Prop, (a: Anchors, p: Pose) => void> = {
     hug(a, p) {
         const s = (p.grow - 1) * 2;
         if (s > 0.05)
             heart(0, a.my + 20, 17 * s * (1 + sin(p.t * 7) * 0.07), RED);
+    },
+    ball(a, p) {
+        const {side, up} = ballAt(p.at);
+        const x = lerp(a.L[0], a.R[0], (side + 1) / 2), y = lerp(a.L[1], a.R[1], (side + 1) / 2) - 10 - up * 58;
+        ell(x, y, 9.5, 9.5, '#3fa7e0');
+        line(3, WHITE, x - 8.5, y + 2, x, y + 5, x + 8.5, y + 2);
+        ell(x - 3, y - 4, 2.6, 1.8, WHITE, -0.5);
+    },
+    carving(a, p) {
+        if (!p.figure)
+            return;
+        const {figure, made} = p;
+        // In the lap while working on it, then held up high for you to see.
+        if (made === 1)
+            return at(a.R[0], a.R[1] - 3, 0, 1.4, () => carved(figure, 1));
+        const lap = a.my + 41, top = lap + lerp(-34, -10, made), stroke = sin(p.at * 9) * 4;
+        at(0, lap, 0, 1, () => carved(figure, made));
+        line(4.5, DARK_WOOD, 27 + stroke, top + 3, 19 + stroke, top + 1);
+        line(3, '#cfd6e4', 19 + stroke, top + 1, 9 + stroke, top);
+        for (const x of [-19, 29 + stroke]) {
+            ell(x, x < 0 ? lap - 13 : top + 4, 8, 7, SHADE);
+            ell(x, x < 0 ? lap - 13.8 : top + 3.2, 7, 6, BODY);
+        }
     },
     cookie(a, p) {
         const eaten = max(0, floor((p.at - 0.6) / 0.75));

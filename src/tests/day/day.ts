@@ -38,7 +38,7 @@ export default async function (world: World): Promise<void> {
     for (const [move, seconds] of (Object.entries(time) as [string, number][]).sort((a, b) => b[1] - a[1]).slice(0, 12))
         log(`  ${share(seconds)} ${move}`);
     log(`  per hour: ${Object.entries(events).map(([k, n]) => `${(n / hours).toFixed(1)} ${k}`).join(', ')}, ${(bubbles / hours).toFixed(0)} bubbles`);
-    const calm = (['sit', 'idle'] as MoveName[]).reduce((sum, k) => sum + (time[k] ?? 0), 0);
+    const calm = (['sit', 'idle', 'ball', 'carve'] as MoveName[]).reduce((sum, k) => sum + (time[k] ?? 0), 0);
     check('is calm for more than half of the day', calm / total > 0.5, share(calm));
     check('but also moves around a lot', calm / total < 0.88, share(calm));
     check('talks little', talking / total < 0.1, share(talking));

@@ -5,7 +5,7 @@ import {match} from 'ts-pattern';
 
 import {Character, S, addToDesktop, bounds, place} from './character.js';
 import {BALL, drawBall} from './draw.js';
-import {clamp, pick} from './moves.js';
+import {clamp, pick} from './math.js';
 import type {Friend, Who} from './types.js';
 
 const FRIENDS: Friend[] = ['sunny', 'pinch', 'pixel'];
