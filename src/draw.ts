@@ -634,6 +634,8 @@ function bedFront(p: Pose): void {
         box(x, -15, 9, 15, 3, WOOD[0]);
 }
 
+const WINDOW = {y: -86, r: 27};
+
 // Mochi's homemade rocket. It stands on its fins, and p.rocket runs from 0 to 1 while it is built.
 function rocket(p: Pose): void {
     const part = (from: number) => min(1, max(0, (p.rocket - from) * 4));
@@ -647,12 +649,12 @@ function rocket(p: Pose): void {
             flame(18 + sin(p.t * 37) * 2, 9, '#ffe27a', p.t, 2);
         });
     }
-    grow(part(0.35), () => {
+    grow(part(0.25), () => {
         for (const d of [-1, 1]) {
             cr.newPath();
-            cr.moveTo(46 * d, -52);
-            cr.curveTo(66 * d, -44, 72 * d, -22, 66 * d, -2);
-            cr.curveTo(56 * d, -12, 44 * d, -17, 26 * d, -18);
+            cr.moveTo(36 * d, -62);
+            cr.curveTo(62 * d, -50, 68 * d, -24, 62 * d, -2);
+            cr.curveTo(52 * d, -13, 40 * d, -18, 22 * d, -19);
             cr.closePath();
             fill(RED);
         }
@@ -660,11 +662,12 @@ function rocket(p: Pose): void {
     grow(part(0), () => {
         const hull = () => {
             cr.newPath();
-            cr.moveTo(-56, -80);
-            cr.curveTo(-34, -70, 34, -70, 56, -80);
-            cr.curveTo(57, -50, 46, -28, 30, -17);
-            cr.curveTo(12, -13, -12, -13, -30, -17);
-            cr.curveTo(-46, -28, -57, -50, -56, -80);
+            cr.moveTo(0, -160);
+            cr.curveTo(30, -142, 46, -112, 44, -74);
+            cr.curveTo(43, -48, 36, -28, 25, -17);
+            cr.curveTo(10, -13, -10, -13, -25, -17);
+            cr.curveTo(-36, -28, -43, -48, -44, -74);
+            cr.curveTo(-46, -112, -30, -142, 0, -160);
             cr.closePath();
         };
         hull();
@@ -672,31 +675,51 @@ function rocket(p: Pose): void {
         cr.save();
         hull();
         cr.clip();
-        ell(-7, -58, 50, 42, WHITE);
-        line(9, RED, -60, -77, 0, -62, 60, -77);
+        ell(-7, -84, 42, 78, WHITE);
+        // The tip and a stripe near the bottom.
+        ell(0, -166, 52, 42, RED);
+        line(7, RED, -50, -40, 0, -30, 50, -40);
         cr.restore();
     });
-    grow(part(0.7), () => {
-        ell(0, -43, 14, 14, GOLD);
-        ell(0, -43, 10, 10, '#8fd0f0');
-        ell(-3, -46, 3.4, 2.6, WHITE, -0.6);
+    grow(part(0.5), () => {
+        ell(0, WINDOW.y, WINDOW.r + 5, WINDOW.r + 5, GOLD);
+        ell(0, WINDOW.y, WINDOW.r, WINDOW.r, '#2f4a7d');
+        for (const [x, y, s] of [[-15, -100, 1.6], [14, -103, 1.2], [18, -84, 1.5]])
+            ell(x, y, s, s, '#fff3c4');
     });
 }
-// The rocket's tip replaces any hat, and the nightcap is part of sleeping.
-function drawHat(p: Pose, who: Who, anchors: Anchors): void {
-    if (p.aboard)
-        return noseCone(anchors.top);
+
+// Whatever is behind the window, with light on the glass.
+function throughWindow(inside: () => void): void {
+    cr.save();
+    oval(0, WINDOW.y, WINDOW.r, WINDOW.r);
+    cr.clip();
+    inside();
+    faded(0.35, () => ell(-13, WINDOW.y - 14, 10, 5, WHITE, -0.7));
+    cr.restore();
+}
+
+function drawBody(who: Who, p: Pose): void {
+    cr.save();
+    cr.translate(p.x, -p.lift);
+    cr.scale(p.grow, p.grow);
+    // Hanging is upside down, swinging from the feet. Otherwise the body turns around its middle.
+    cr.translate(0, p.hang ? -90 : -45);
+    cr.rotate(p.hang ? PI + p.rot : p.rot);
+    cr.translate(0, p.hang ? 0 : 45);
+    cr.scale(p.sx, p.sy);
+    cr.save();
+    cr.translate(0, p.sit ? 9 : 0);
+    const anchors = CAST[who](p);
     if (p.prop !== 'sleep')
         WEAR[who === 'mochi' ? mochiOutfit : 'none'](anchors, p.t);
-}
-function noseCone(top: number): void {
-    cr.newPath();
-    cr.moveTo(-21, top + 7);
-    cr.curveTo(-15, top - 13, -5, top - 22, 0, top - 24);
-    cr.curveTo(5, top - 22, 15, top - 13, 21, top + 7);
-    cr.curveTo(8, top + 1, -8, top + 1, -21, top + 7);
-    cr.closePath();
-    fill(RED);
+    cr.restore();
+    if (p.sit)
+        soles(anchors.feet, p);
+    cr.translate(0, p.sit ? 9 : 0);
+    if (p.prop)
+        PROPS[p.prop](anchors, p);
+    cr.restore();
 }
 
 export function drawCharacter(
@@ -710,35 +733,13 @@ export function drawCharacter(
         rainbow(p);
     if (p.bed)
         placeBed(p, bedBack);
-    if (p.rocket && !p.aboard)
-        rocket(p);
     cr.save();
     cr.translate(0, -60);
     cr.rotate(p.tilt);
     cr.translate(0, 60);
-    if (p.aboard)
-        ell(0, -79, 55, 8, '#8d93ad');
-    cr.save();
-    cr.translate(p.x, -p.lift);
-    cr.scale(p.grow, p.grow);
-    // Hanging is upside down, swinging from the feet. Otherwise the body turns around its middle.
-    cr.translate(0, p.hang ? -90 : -45);
-    cr.rotate(p.hang ? PI + p.rot : p.rot);
-    cr.translate(0, p.hang ? 0 : 45);
-    cr.scale(p.sx, p.sy);
-    cr.save();
-    cr.translate(0, p.sit ? 9 : 0);
-    const anchors = CAST[who](p);
-    drawHat(p, who, anchors);
-    cr.restore();
-    if (p.sit)
-        soles(anchors.feet, p);
-    cr.translate(0, p.sit ? 9 : 0);
-    if (p.prop)
-        PROPS[p.prop](anchors, p);
-    cr.restore();
-    if (p.aboard)
+    if (p.rocket)
         rocket(p);
+    p.aboard ? throughWindow(() => drawBody(who, p)) : drawBody(who, p);
     cr.restore();
     if (p.bed)
         placeBed(p, () => bedFront(p));
