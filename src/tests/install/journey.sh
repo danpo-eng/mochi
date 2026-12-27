@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Follows a new user: install through a pipe, log in, update, log in again, uninstall, log in without Mochi.
-# Usage: tests/journey.sh [output folder]
+# Usage: src/tests/install/journey.sh [output folder]
 set -uo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
-source "$root/tests/shell.sh"
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+source "$root/src/tests/run/shell.sh"
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -37,19 +37,19 @@ echo "== a new user on $(gnome-shell --version)"
 piped install.sh
 check "installs through a pipe" test -f "$target/extension.js"
 check "leaves no download behind" test -z "$(ls -A "$home" | grep -vE '^(run|\.config|\.local|\.cache)$')"
-play "$home" "$out/first-login" firstLogin,learned 150 --virtual-monitor 1280x800
+play "$home" "$out/first-login" install/first-login,install/hints 150 --virtual-monitor 1280x800
 
 echo "// changed by the user" >> "$target/settings.js"
 touch "$target/from-an-old-version.js"
 piped install.sh > /dev/null
 check "Mochi remembers meeting the user" test -s "$home/.config/mochi/met"
 check "an update replaces the old files" test ! -e "$target/from-an-old-version.js"
-play "$home" "$out/after-update" firstLogin,liveUninstall 120 --virtual-monitor 1280x800
+play "$home" "$out/after-update" install/first-login,install/uninstall 120 --virtual-monitor 1280x800
 check "uninstalling removes the command" test ! -e "$home/.local/bin/mochi"
 check "uninstalling removes the files" test ! -e "$target"
 check "uninstalling cleans the enabled list" test "$(enabled)" = "['mochi-test@local']"
 check "nothing named Mochi is left" test -z "$(find "$home" -path "$home/run" -prune -o -name '*mochi@*' -print)"
-play "$home" "$out/without-mochi" gone 60 --virtual-monitor 1280x800
+play "$home" "$out/without-mochi" install/gone 60 --virtual-monitor 1280x800
 
 [[ $failed == 0 ]] && echo "The new user is happy." || echo "The new user had trouble. Details are in $out"
 exit "$failed"

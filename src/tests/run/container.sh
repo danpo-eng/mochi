@@ -9,4 +9,4 @@ dbus-daemon --system --fork
 rm -rf /run/systemd/seats
 mkdir -p /out
 chown tester /out
-exec su tester -c "cd /mochi && MOCHI_BUILT=1 MOCHI_TEST_RESULTS=/out bash tests/test.sh '${MOCHI_TEST_SUITES:-all}'"
+exec su tester -c "cd /mochi && MOCHI_BUILT=1 MOCHI_TEST_RESULTS=/out bash test.sh '${MOCHI_TEST_SUITES:-all}'"
