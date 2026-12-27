@@ -1,4 +1,5 @@
 import {FUN, GOLD, PINK, RED} from './draw.js';
+import {NAP_SECONDS} from './settings.js';
 
 const {sin, cos, abs, min, max, exp, PI} = Math;
 export const pick = list => list[Math.floor(Math.random() * list.length)];
@@ -25,11 +26,13 @@ const JOKES = [
 ];
 
 const BED_HEIGHT = 12;
+export const ROCKET_SEAT = 46; // how high Mochi sits in the rocket
 
 export function basePose(t) {
     return {
         x: 0, y: 0, rot: 0, sx: 1, sy: 1 + sin(t * 2.6) * 0.018, grow: 1,
-        aL: 0.12, aR: 0.12, reach: 1, step: null, dangle: 0, sit: false, kick: 0, wings: false, hang: false,
+        aL: 0.12, aR: 0.12, reach: 1, step: null, stride: 0, dangle: 0, sit: false, kick: 0, hang: false,
+        rocket: 0, aboard: false, flame: 0, lift: 0, tilt: 0,
         eyes: 'open', mouth: 'smile', blush: 0.75, lx: 0, ly: 0, blink: false,
         prop: null, dir: 1, rainbow: false, bed: 0, cover: 0, shadow: 1, t, at: 0, k: 0,
     };
@@ -37,8 +40,11 @@ export function basePose(t) {
 
 function strut(p, s, b) {
     p.step = s;
-    p.y = abs(sin(s)) * 3;
-    p.rot = sin(s) * 0.045;
+    p.stride = b.dir;
+    // Waddles from one foot to the other.
+    p.y = abs(sin(s)) * 4;
+    p.rot = sin(s) * 0.075;
+    p.sy = 1 - abs(cos(s)) * 0.035;
     p.lx = b.dir;
     p.ly = 0;
     p.aL = 0.15 + sin(s) * 0.12;
@@ -51,6 +57,62 @@ function laugh(p, t) {
     p.y = abs(sin(t * 13)) * 5;
     p.rot = sin(t * 13) * 0.05;
     p.aL = p.aR = 0.4;
+}
+
+function yawn(p, k) {
+    const e = sin(k * PI);
+    p.sit = true;
+    p.eyes = 'shut';
+    p.mouth = k > 0.12 && k < 0.85 ? 'yawn' : 'smile';
+    p.sy = 1 + e * 0.07;
+    p.aL = p.aR = 0.12 + e * 0.75;
+}
+
+function snooze(p, t) {
+    const e = ease(t);
+    p.sit = true;
+    p.sy = 1 - e * 0.13 + sin(t * 1.6) * 0.03;
+    p.sx = 1 + e * 0.07 - sin(t * 1.6) * 0.018;
+    p.eyes = 'shut';
+    p.aL = p.aR = 0;
+    p.rot = e * 0.05;
+    p.prop = 'sleep';
+}
+
+function snore(b, t) {
+    if (t > 1.2 && b.every(1.8))
+        b.puff('z', 40, -92, 9, -14, {s: between(10, 16), life: 3});
+}
+
+// Mochi pulls up a bed, hops in and yawns.
+function goToBed(p, t) {
+    if (t < 1.1) {
+        p.lx = 1;
+        p.aR = 0.45 + sin(t * 14) * 0.12;
+        p.rot = -0.05;
+    } else if (t < 1.7) {
+        const k = (t - 1.1) / 0.6;
+        p.y = BED_HEIGHT * k + 4 * 24 * k * (1 - k);
+        p.aL = p.aR = 0.8;
+        p.eyes = 'happy';
+    } else {
+        yawn(p, min(1, (t - 1.7) / 2.4));
+        p.y = BED_HEIGHT;
+    }
+}
+
+function floatAlong(p, t) {
+    p.aR = 0.98;
+    p.dangle = 1;
+    p.rot = sin(t * 1.8) * 0.1;
+    p.mouth = 'open';
+    p.prop = 'balloon';
+}
+
+function leaveBed(p, t) {
+    const k = clamp((t - 1.7) / 0.6, 0, 1);
+    MOVES.stretch.pose(p, t, min(1, t / 1.6));
+    p.y = BED_HEIGHT * (1 - k) + 4 * 20 * k * (1 - k);
 }
 
 // pose(p, t, k, b) shapes the body: t is seconds since the start, k runs from 0 to 1.
@@ -78,79 +140,45 @@ export const MOVES = {
                 b.puff('note', between(-45, 45), -92, between(-6, 6), -20, {c: pick(NOTES)});
         },
     },
-    yawn: {
-        time: [2.6, 2.6], next: 'sleep',
-        pose(p, t, k) {
-            const e = sin(k * PI);
-            p.sit = true;
-            p.eyes = 'shut';
-            p.mouth = k > 0.12 && k < 0.85 ? 'yawn' : 'smile';
-            p.sy = 1 + e * 0.07;
-            p.aL = p.aR = 0.12 + e * 0.75;
-        },
+    // By day Mochi takes short naps in the same bed.
+    nap: {
+        time: [4.4, 4.4], next: 'sleep',
+        pose: goToBed,
     },
     sleep: {
-        time: [60, 180], calm: true, next: 'stretch',
+        time: NAP_SECONDS, calm: true, next: 'getup',
         start(b) {
             b.say('zzz…', 4);
         },
         pose(p, t) {
-            const e = ease(t);
-            p.sit = true;
-            p.sy = 1 - e * 0.13 + sin(t * 1.6) * 0.03;
-            p.sx = 1 + e * 0.07 - sin(t * 1.6) * 0.018;
-            p.eyes = 'shut';
-            p.aL = p.aR = 0;
-            p.rot = e * 0.05;
-            p.prop = 'sleep';
+            snooze(p, t);
+            p.y = BED_HEIGHT;
         },
-        tick(b, t) {
-            if (t > 1.2 && b.every(1.8))
-                b.puff('z', 40, -92, 9, -14, {s: between(10, 16), life: 3});
-        },
+        tick: snore,
     },
-    // At night Mochi pulls up a bed, hops in, yawns and gets tucked in until morning or a tap.
+    getup: {time: [2.6, 2.6], pose: leaveBed},
+    // At night Mochi stays in bed until morning, or until asked to play from the terminal.
     bedtime: {
         time: [4.4, 4.4], next: 'night',
         start(b) {
             b.say(pick(['Bedtime. Good night!', 'So sleepy…', 'Night night!']), 2.6);
         },
-        pose(p, t) {
-            if (t < 1.1) {
-                p.lx = 1;
-                p.aR = 0.45 + sin(t * 14) * 0.12;
-                p.rot = -0.05;
-            } else if (t < 1.7) {
-                const k = (t - 1.1) / 0.6;
-                p.y = BED_HEIGHT * k + 4 * 24 * k * (1 - k);
-                p.aL = p.aR = 0.8;
-                p.eyes = 'happy';
-            } else {
-                MOVES.yawn.pose(p, t, min(1, (t - 1.7) / 2.4));
-                p.y = BED_HEIGHT;
-            }
-        },
+        pose: goToBed,
     },
     night: {
         time: [1e6, 1e6], calm: true,
         pose(p, t) {
-            MOVES.sleep.pose(p, t);
+            snooze(p, t);
             p.y = BED_HEIGHT;
         },
-        tick(b, t) {
-            MOVES.sleep.tick(b, t);
-        },
+        tick: snore,
     },
     morning: {
         time: [2.6, 2.6],
         start(b) {
             b.say(pick(['Good morning!', 'Morning! I dreamed of cookies.', 'What a good sleep!']), 3);
         },
-        pose(p, t) {
-            const k = clamp((t - 1.7) / 0.6, 0, 1);
-            MOVES.stretch.pose(p, t, min(1, t / 1.6));
-            p.y = BED_HEIGHT * (1 - k) + 4 * 20 * k * (1 - k);
-        },
+        pose: leaveBed,
     },
     stretch: {
         time: [1.6, 1.6],
@@ -165,7 +193,7 @@ export const MOVES = {
     walk: {
         time: [60, 60], travel: true,
         pose(p, t, k, b) {
-            strut(p, t * clamp(b.speed / 4, 11, 24), b);
+            strut(p, t * clamp(b.speed / 5, 8, 20), b);
         },
     },
     skate: {
@@ -187,25 +215,68 @@ export const MOVES = {
                 b.puff('steam', -b.dir * 42, 8, -b.dir * 20, -6, {s: 4, life: 0.5});
         },
     },
-    fly: {
-        time: [60, 60],
-        pose(p, t) {
-            p.wings = true;
-            p.dangle = 1;
-            p.y = sin(t * 5) * 4;
-            p.aL = p.aR = 0.45 + sin(t * 5) * 0.12;
-            p.mouth = 'open';
-            p.eyes = t % 5 > 3.8 ? 'happy' : 'open';
+    build: {
+        time: [3.8, 3.8],
+        start(b) {
+            b.say(pick(['Rocket time!', 'I built this myself!', 'To the moon!']), 2);
         },
+        pose(p, t) {
+            const hop = clamp((t - 2.1) / 0.6, 0, 1);
+            p.rocket = clamp((t - 0.4) / 1.5, 0, 1);
+            p.x = -50 * ease(t / 0.4) * (1 - ease(hop));
+            p.lift = ROCKET_SEAT * hop + 4 * 26 * hop * (1 - hop);
+            p.aboard = hop > 0.6;
+            if (t < 2.1) {
+                p.lx = 1;
+                p.aR = 0.5 + sin(t * 18) * 0.3;
+                p.y = 0;
+            } else {
+                p.aL = p.aR = 0.85;
+                p.eyes = 'happy';
+                p.mouth = 'open';
+            }
+            p.flame = clamp((t - 3) / 0.7, 0, 1);
+            p.tilt = t > 3 ? sin(t * 45) * 0.02 : 0;
+        },
+        tick(b, t) {
+            if (t > 0.4 && t < 1.9 && b.every(0.25))
+                b.puff('star', between(-30, 40), between(-70, -20), between(-40, 40), -40, {c: GOLD, s: 4, life: 0.7});
+            if (t > 2.7)
+                b.once(() => b.say('3… 2… 1…', 1.1));
+            if (t > 3 && b.every(0.1))
+                b.puff('steam', between(-20, 20), -4, between(-60, 60), -4, {s: 7, life: 0.8});
+        },
+    },
+    // Pops at a random moment, see character.js.
+    rocket: {
+        time: [5, 11],
+        start(b) {
+            b.say(pick(['Wheee!', 'Blast off!', 'Look, no hands!']), 2);
+        },
+        pose(p, t) {
+            p.rocket = p.flame = 1;
+            p.aboard = true;
+            p.lift = ROCKET_SEAT;
+            p.aL = p.aR = 0.8 + sin(t * 9) * 0.12;
+            p.eyes = t % 3 > 1.8 ? 'happy' : 'open';
+            p.mouth = 'open';
+        },
+        tick(b) {
+            if (b.every(0.09))
+                b.puff('steam', between(-8, 8), 0, between(-14, 14), 30, {s: 6, life: 0.7});
+        },
+    },
+    float: {
+        time: [60, 60],
+        pose: floatAlong,
     },
     pester: {
         time: [11, 14],
         pose(p, t) {
-            p.wings = true;
-            p.dangle = 1;
-            p.y = sin(t * 7) * 5;
+            floatAlong(p, t);
+            p.y = sin(t * 3) * 5;
             p.mouth = t % 1.2 < 0.6 ? 'open' : 'smile';
-            p[p.lx < 0 ? 'aL' : 'aR'] = 0.5 + sin(t * 14) * 0.25;
+            p.aL = 0.5 + sin(t * 14) * 0.25;
         },
     },
     hang: {
@@ -438,12 +509,8 @@ export const MOVES = {
     },
     campsleep: {
         time: [120, 120], calm: true,
-        pose(p, t) {
-            MOVES.sleep.pose(p, t);
-        },
-        tick(b, t) {
-            MOVES.sleep.tick(b, t);
-        },
+        pose: snooze,
+        tick: snore,
     },
 
     dance: {
@@ -698,4 +765,4 @@ export const MOVES = {
 };
 
 // These three need to get somewhere first, see character.js.
-export const TRICKS = [...Object.keys(MOVES).filter(k => MOVES[k].trick), 'hang', 'hang', 'peek', 'skate'];
+export const TRICKS = [...Object.keys(MOVES).filter(k => MOVES[k].trick), 'hang', 'peek', 'skate'];

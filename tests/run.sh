@@ -39,7 +39,7 @@ session() {
 }
 
 left=${wanted//,all,/,}
-session main watchers,friendly,night,wishes,doctor,colors,moves,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
+session main watchers,friendly,night,wishes,doctor,colors,moves,pickUp,mousePlay,temper,hanging,shows,lifecycle,windows,fullscreen,overview,bubbles,scaling 900 --virtual-monitor 1280x800
 session small mousePlay,temper,bubbles 300 --virtual-monitor 1024x600
 session large mousePlay,temper,scaling 300 --virtual-monitor 3840x2160
 session monitors monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080

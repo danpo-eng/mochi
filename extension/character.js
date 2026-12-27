@@ -4,14 +4,15 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {ABOVE, BELOW, HALF, drawCharacter} from './draw.js';
-import {MOVES, basePose, between, clamp, pick} from './moves.js';
+import {ABOVE, BELOW, FUN, HALF, drawCharacter} from './draw.js';
+import {MOVES, ROCKET_SEAT, basePose, between, clamp, pick} from './moves.js';
 import {BODY_WIDTH, HARD_THROW, NAME, PHRASES, SULK_SECONDS} from './settings.js';
 
 export const S = BODY_WIDTH / 100;
 const GRAVITY = 1700;
 const WALK_SPEED = 45;
 const DRAG_START = 6;
+const SLEEPY = ['Mmm… let me sleep…', 'Shhh… five more minutes…', 'Zzz… no… sleepy…'];
 const PESTERING = ['Hey. Hey. Hey!', 'Whatcha doing?', 'Look at me!', 'Is that important?', 'Boop. Boop. Boop.', 'Pay attention to meee'];
 
 export function greeting() {
@@ -82,6 +83,7 @@ export class Character {
         this._bubbleLeft = 0;
         this._pesteredAt = -Infinity;
         this._rub = 0;
+        this._backToBed = null;
         this._bed = this._cover = 0;
         this._blinkAt = between(1, 4);
         this.pose = basePose(0);
@@ -106,10 +108,13 @@ export class Character {
         // Only the body takes clicks, so windows behind the rest of the canvas stay usable.
         this.hit = new St.Widget({width: 92 * S, height: 84 * S, reactive: true});
         this.hit.connect('button-press-event', (_actor, event) => {
-            this.onTouch?.();
+            if (!this.inBed)
+                this.onTouch?.();
             if (event.get_button() === 1) {
                 const [px, py] = global.get_pointer();
                 this._press = {px, py, x: this.x, h: this.h};
+            } else if (this.inBed) {
+                this._tap();
             } else if (this.canAct && !this.angry) {
                 this.onAsk?.();
             }
@@ -142,6 +147,15 @@ export class Character {
 
     get canAct() {
         return !this._press && !this.air && this.h === 0;
+    }
+
+    get asleep() {
+        return ['night', 'sleep'].includes(this.move);
+    }
+
+    // Asleep or on the way there. Nothing you do with the pointer keeps Mochi up.
+    get inBed() {
+        return this.asleep || ['bedtime', 'nap'].includes(this.move);
     }
 
     get calm() {
@@ -199,15 +213,40 @@ export class Character {
         this._route = route;
         this._then = then;
         this._vx = this._vh = 0;
-        this.play('fly');
+        this.play('float');
     }
 
     flyAround() {
+        this.play('build');
+    }
+
+    _launch() {
+        this._vx = this._vh = 0;
+        this._aim();
+        this.play('rocket');
+    }
+
+    _aim() {
         const {left, right, ceiling} = bounds();
-        const stops = Array.from({length: Math.floor(between(3, 6))}, () =>
-            [between(left, right), between(ceiling * 0.2, ceiling * 0.9)]);
-        this.flyTo([...stops, [between(left, right), 0]]);
-        this.say(pick(['Wheee!', 'I can fly!', 'Look, no hands!']), 2);
+        this._target = [between(left, right), between(ceiling * 0.35, ceiling * 0.85)];
+    }
+
+    _rocketStep(dt) {
+        if (this._steer(...this._target, 380, dt) < 60)
+            this._aim();
+        if (this.t >= this.length && this.h > bounds().ceiling * 0.25)
+            this._pop();
+    }
+
+    _pop() {
+        for (let i = 0; i < 26; i++) {
+            this.puff(pick(['conf', 'conf', 'star', 'steam']), between(-35, 35), between(-75, -20),
+                between(-190, 190), between(-170, 60), {c: pick(FUN), g: 130, s: between(4, 8), life: between(0.8, 1.6), drag: 1.2});
+        }
+        // Mochi stays at the same height on screen when the seat disappears.
+        this.h += ROCKET_SEAT * S;
+        this._fall(0);
+        this.say(pick(['POP! Waaaah!', 'Uh-oh!', 'My rocket!']), 1.5);
     }
 
     pester() {
@@ -236,10 +275,10 @@ export class Character {
         this.flyTo([[clamp(this.x + between(-250, 250), left, right), 0]]);
     }
 
-    _fall() {
-        // Turns from upside down to upright on the way down.
-        this._spin = Math.PI;
-        this._spinRate = Math.PI / Math.sqrt(2 * Math.max(1, this.h) / GRAVITY);
+    // Turns from this angle to upright on the way down. Hanging is upside down.
+    _fall(angle = Math.PI) {
+        this._spin = angle;
+        this._spinRate = (2 * Math.PI - angle) / Math.sqrt(2 * Math.max(1, this.h) / GRAVITY);
         this._vx = this._vh = 0;
         this.air = this._splat = true;
         this._crashed = false;
@@ -322,8 +361,8 @@ export class Character {
         if (this._rubFrom)
             this._rub += Math.hypot(px - this._rubFrom[0], py - this._rubFrom[1]);
         this._rubFrom = [px, py];
-        if (this._rub > 260 && this.move === 'night') {
-            // Petting is fine, only a tap wakes Mochi.
+        if (this._rub > 260 && this.asleep) {
+            // Nothing you do with the pointer wakes Mochi.
             this._rub = 0;
             this.puff('heart', between(-30, 30), -80, 0, -26);
         } else if (this._rub > 260 && (this.calm || this.move === 'walk')) {
@@ -344,8 +383,16 @@ export class Character {
             this._flyHome();
             return;
         }
-        if (this.move === 'hang') {
+        if (this.move === 'hang' && !this.air) {
             this._fall();
+            return;
+        }
+        if (this.move === 'rocket' && !this.air) {
+            this._pop();
+            return;
+        }
+        if (this.inBed) {
+            this.say(pick(SLEEPY), 2.5);
             return;
         }
         const asleep = this.pose.prop === 'sleep';
@@ -377,8 +424,10 @@ export class Character {
             this.held = true;
             this._annoyed = this.clock - this._pesteredAt < 8;
             this._vx = this._vh = 0;
+            // Caught again before landing, Mochi is still on the way to bed.
+            this._backToBed = {night: 'bedtime', bedtime: 'bedtime', sleep: 'nap', nap: 'nap'}[this.move] ?? this._backToBed;
             this.play('idle');
-            this.say(this.angry ? 'Put me DOWN.' : pick(['Wheee!', 'Where are we going?', 'Up I go!']), 1.5);
+            this.say(this.angry ? 'Put me DOWN.' : this._backToBed ? pick(SLEEPY) : pick(['Wheee!', 'Where are we going?', 'Up I go!']), 1.5);
         }
         if (!this.held)
             return;
@@ -444,12 +493,15 @@ export class Character {
             this.play('splat');
             for (let i = 0; i < 8; i++)
                 this.puff('star', between(-50, 50), -14, between(-70, 70), between(-90, -30), {c: '#ffc93c', g: 120, s: between(4, 7)});
+        } else if (this._backToBed) {
+            this.play(this._backToBed);
         } else if (this._crashed) {
             this.play('dizzy');
             this.say(pick(['Whoa… two of you!', 'Again! Again!']), 2.2);
         } else {
             this.play('hop');
         }
+        this._backToBed = null;
     }
 
     _moveStep(dt) {
@@ -458,12 +510,18 @@ export class Character {
         move.tick?.(this, this.t, dt);
         if (this.move === 'pester')
             return this._pesterStep(dt);
-        if (this.move === 'fly')
+        if (this.move === 'float')
             return this._flyStep(dt);
+        if (this.move === 'rocket')
+            return this._rocketStep(dt);
         const done = move.travel ? this._travelStep(dt) : this.t >= this.length;
         if (!done)
             return;
         this.loved = false;
+        if (this.move === 'build') {
+            this._launch();
+            return;
+        }
         if (this.move === 'hang') {
             this._fall();
             return;
@@ -481,8 +539,9 @@ export class Character {
     }
 
     _bedStep(dt) {
-        const inBed = ['bedtime', 'night'].includes(this.move) || this.move === 'morning' && this.t < 1.8;
-        const tucked = this.move === 'night' || this.move === 'bedtime' && this.t > 3.7;
+        const inBed = this.inBed ||
+            ['morning', 'getup'].includes(this.move) && this.t < 1.8;
+        const tucked = this.asleep || ['bedtime', 'nap'].includes(this.move) && this.t > 3.7;
         const towards = (value, on, speed) => clamp(value + (on ? dt : -dt) * speed, 0, 1);
         this._bed = this.held || this.air ? 0 : towards(this._bed, inBed, 1.6);
         this._cover = towards(this._cover, tucked, 1.8);
@@ -497,8 +556,9 @@ export class Character {
         p.ly = dy / far;
         p.blink = this.clock > this._blinkAt;
         if (this.held || this.air) {
-            p.eyes = this.angry ? 'angry' : 'wide';
-            p.mouth = this.angry ? 'frown' : 'open';
+            const sleepy = this.held && this._backToBed;
+            p.eyes = this.angry ? 'angry' : sleepy ? 'shut' : 'wide';
+            p.mouth = this.angry ? 'frown' : sleepy ? 'smile' : 'open';
             p.aL = p.aR = 0.85 + Math.sin(this.clock * 16) * 0.1;
             p.dangle = 1;
             p.step = this.clock * 14;
@@ -509,8 +569,10 @@ export class Character {
         }
         p.bed = this._bed;
         p.cover = this._cover;
-        if (p.wings)
+        if (p.prop === 'balloon')
             p.rot += clamp(this._vx / 1400, -0.25, 0.25);
+        if (this.move === 'rocket')
+            p.tilt = clamp(this._vx / 1000, -0.3, 0.3);
         p.rot += this._spin;
         p.sy -= this._squash;
         p.sx += this._squash * 0.7;
@@ -552,7 +614,7 @@ export class Character {
         const p = this.pose = this._makePose();
         const feet = floor - this.h - p.y * S;
         place(this.canvas, this.x - HALF * S, feet - ABOVE * S);
-        place(this.hit, this.x + (p.x - 46) * S, feet - 84 * S);
+        place(this.hit, this.x + (p.x - 46) * S, feet - (84 + p.lift) * S);
         const key = MOVES[this.move].quiet && this.calm && !this._bed && !this.particles.length ? poseKey(p) : null;
         if (key === null || key !== this._drawnKey)
             this.canvas.queue_repaint();
@@ -571,7 +633,7 @@ export class Character {
         const [, width] = this.bubble.get_preferred_width(-1);
         const [, height] = this.bubble.get_preferred_height(-1);
         const p = this.pose;
-        const extra = {balloon: 50, juggle: 45, sleep: 24}[p.prop] ?? (this.who === 'pinch' ? 0 : 4);
+        const extra = {balloon: 50, juggle: 45, sleep: 24}[p.prop] ?? (this.who === 'pinch' ? 0 : 4) + (p.aboard ? p.lift + 22 : 0);
         let y = feet - (94 * p.grow * Math.max(p.sy, 0.5) + extra) * S - height - 4;
         if (y < top)
             y = feet + 8;

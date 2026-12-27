@@ -330,7 +330,7 @@ export default class MochiTest extends Extension {
         const loud = new Set();
         for (let i = 0; i < 100; i++) {
             e._choose();
-            if (mochi.move === 'fly' || TRICKS.includes(mochi.move))
+            if (['build', 'rocket'].includes(mochi.move) || TRICKS.includes(mochi.move))
                 loud.add(mochi.move);
         }
         check('Do Not Disturb keeps Mochi calm', loud.size === 0, [...loud]);
@@ -359,7 +359,6 @@ export default class MochiTest extends Extension {
         const bedtime = times => GLib.file_set_contents(`${GLib.get_user_config_dir()}/mochi/sleep`, times);
         bedtime(`${hour(-1)} ${hour(2)}`);
         await until(() => e.config.isNight, 5);
-        e._awakeUntil = 0;
         const mochi = await this._reset('night');
         check('Mochi is asleep', mochi.move === 'night', mochi.move);
         ask('dance');
@@ -402,9 +401,20 @@ export default class MochiTest extends Extension {
         const command = (...words) => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, ...words], Gio.SubprocessFlags.NONE);
         const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
+        await this._reset('nap');
+        mochi.length = 4.4;
+        check('falls asleep for a nap', await until(() => mochi.move === 'sleep', 6), mochi.move);
+        check('a nap ends within a minute', mochi.length >= 30 && mochi.length <= 60, mochi.length);
+        await sleep(1);
+        check('naps in the bed', mochi.pose.bed === 1 && mochi.pose.cover === 1);
+        mochi._rub = 300;
+        mochi._stroke(0, 0);
+        check('the pointer does not end a nap', mochi.move === 'sleep', mochi.move);
+        mochi.length = 0;
+        check('gets up after a nap', await until(() => mochi.move === 'getup', 2), mochi.move);
+        check('and the bed goes away after a nap', await until(() => mochi.pose.bed === 0, 4));
         await this._reset('idle');
         command('sleep', hour(-1), hour(2));
-        e._awakeUntil = 0; // Earlier tests may have kept Mochi up.
         check('mochi sleep is picked up', await until(() => e.config.isNight, 5));
         const picture = name => {
             const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
@@ -423,17 +433,23 @@ export default class MochiTest extends Extension {
         check('mumbles while asleep', await until(() => mochi.bubble.visible && mochi.bubble.text.includes('…'), 2), mochi.bubble.text);
         await picture('night-4-mumble');
         await this.mouse.tap(mochi);
-        check('a tap wakes Mochi', mochi.move === 'hop', mochi.move);
+        check('a tap only makes Mochi mumble', mochi.move === 'night' && mochi.bubble.visible, mochi.move);
+        await this.mouse.throw(mochi, 60, -60);
+        check('can be carried while asleep', await until(() => mochi.move === 'bedtime', 4), mochi.move);
+        check('and goes back to sleep there', await until(() => mochi.move === 'night', 6), mochi.move);
+        await sleep(0.5);
+        for (let i = 0; i < 4; i++)
+            await this.mouse.tap(mochi);
+        check('no number of taps wakes Mochi', mochi.move === 'night', mochi.move);
+        command('play', 'hug');
+        check('mochi play wakes Mochi', await until(() => mochi.move === 'hug', 5), mochi.move);
         check('and the bed goes away', await until(() => mochi.pose.bed === 0, 2));
         this.mouse.move(...this._corner());
-        await until(() => mochi.move !== 'hop', 4);
-        mochi.length = 0;
-        await sleep(1);
-        check('and Mochi stays up for a while', !['bedtime', 'night'].includes(mochi.move), mochi.move);
-        await this._reset('idle');
-        e._awakeUntil = 0;
-        mochi.length = 0;
-        check('then goes back to bed', await until(() => mochi.move === 'night', 6), mochi.move);
+        check('then goes straight back to bed', await until(() => mochi.move === 'night', 12), mochi.move);
+        await this._reset('sit');
+        await this.mouse.throw(mochi, 60, -60);
+        this.mouse.move(...this._corner());
+        check('picking up an awake Mochi at bedtime does not keep Mochi up', await until(() => mochi.move === 'night', 10), mochi.move);
         command('sleep', hour(3), hour(4));
         check('wakes up in the morning', await until(() => mochi.move === 'morning', 5), mochi.move);
         await sleep(0.8);
@@ -534,18 +550,20 @@ export default class MochiTest extends Extension {
         for (const [move, seconds] of Object.entries(time).sort((a, b) => b[1] - a[1]).slice(0, 12))
             log(`  ${share(seconds)} ${move}`);
         log(`  per hour: ${Object.entries(events).map(([k, n]) => `${(n / hours).toFixed(1)} ${k}`).join(', ')}, ${(bubbles / hours).toFixed(0)} bubbles`);
-        const calm = ['sit', 'sleep', 'idle', 'yawn', 'campsit', 'campsleep'].reduce((sum, k) => sum + (time[k] ?? 0), 0);
-        check('is calm most of the day', calm / total > 0.75, share(calm));
+        const calm = ['sit', 'sleep', 'idle', 'nap', 'getup', 'campsit', 'campsleep'].reduce((sum, k) => sum + (time[k] ?? 0), 0);
+        check('is calm for more than half of the day', calm / total > 0.5, share(calm));
+        check('but also moves around a lot', calm / total < 0.88, share(calm));
         check('talks little', talking / total < 0.1, share(talking));
         check('pesters at most three times an hour', events.pester / hours <= 3, events.pester);
-        check('friends and camping stay occasional', showing / total < 0.1, share(showing));
+        check('friends and camping stay occasional', showing / total < 0.15, share(showing));
+        check('there is a campfire at least every hour', events.camp / hours >= 1, events.camp);
         check('is never angry without a reason', angry === 0);
     }
 
     async _moves() {
         const {MOVES} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
         // These need a goal, a route or a friend, and are covered by the other suites.
-        const skipped = ['fly', 'pester', 'toss'];
+        const skipped = ['rocket', 'float', 'pester', 'toss'];
         for (const name of Object.keys(MOVES).filter(k => !MOVES[k].travel && !skipped.includes(k))) {
             const mochi = await this._reset(name);
             await sleep(1);
@@ -555,9 +573,86 @@ export default class MochiTest extends Extension {
         check('every move plays', true);
         const mochi = await this._reset();
         mochi.flyAround();
-        await sleep(1.5);
-        check('flies', mochi.h > 0);
-        check('lands again', await until(() => mochi.h === 0 && mochi.move !== 'fly', 60), mochi.move);
+        check('builds a rocket', mochi.move === 'build', mochi.move);
+        check('takes off', await until(() => mochi.move === 'rocket' && mochi.h > 100, 8), mochi.move);
+        check('the rocket pops and Mochi falls', await until(() => mochi.air, 20), mochi.move);
+        check('lands with a splat', await until(() => mochi.move === 'splat', 5), mochi.move);
+    }
+
+    // Wherever and whenever Mochi is picked up, letting go must always end on the floor.
+    async _pickUp() {
+        const {mouse} = this;
+        const stuck = [];
+        const starts = {
+            idle: 0, sit: 0, walk: 0, nap: 0, sleep: 0, night: 0, getup: 0, build: 0, hop: 0, dance: 0, balloon: 0, splat: 0,
+            rocket: 200, float: 200, pester: 200, hang: 300,
+        };
+        for (const [move, height] of Object.entries(starts)) {
+            const mochi = await this._reset();
+            const {x, width} = workArea();
+            mochi.goal = x + width / 2 + 300;
+            mochi._route = [[x + width / 2 + 200, 250]];
+            mochi._target = [x + width / 2 + 200, 250];
+            mochi._then = null;
+            mochi.play(move);
+            mochi.length = 60;
+            mochi.h = height;
+            await sleep(0.3);
+            const [px, py] = middleOf(mochi);
+            mouse.move(px, py);
+            mouse.press();
+            await sleep(0.1);
+            for (let i = 1; i <= 8; i++) {
+                mouse.move(px, py - i * 12);
+                await sleep(0.035);
+            }
+            await sleep(0.4);
+            const held = mochi.held;
+            mouse.release();
+            const down = await until(() => !mochi.held && !mochi.air && mochi.h === 0, 4);
+            if (!held || !down)
+                stuck.push(`${move}: held ${held}, then ${mochi.move} at ${Math.round(mochi.h)}`);
+        }
+        check('always falls when let go', stuck.length === 0, stuck.join('; '));
+
+        const mochi = await this._reset('sleep');
+        mouse.press(); // Away from Mochi: only the pressed button matters here.
+        await sleep(0.1);
+        for (let i = 0; i < 2; i++) {
+            mochi.play(i ? 'idle' : 'sleep');
+            mochi._press = {px: -100, py: -100, x: mochi.x, h: 200};
+            mochi._heldStep(0.03);
+            mochi._press = null;
+            mochi._vx = mochi._vh = 0; // A gentle drop, not a throw.
+            mochi._letGo();
+        }
+        mouse.release();
+        // Checked on landing, because Mochi may also pick a nap by chance later.
+        await until(() => !mochi.air, 5);
+        check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'nap', mochi.move);
+
+        for (const move of ['nap', 'bedtime']) {
+            await this._reset(move);
+            await mouse.tap(mochi);
+            check(`a tap does not stop ${move}`, mochi.move === move && mochi.bubble.visible, mochi.move);
+            await mouse.throw(mochi, 60, -60);
+            mouse.move(...this._corner());
+            await until(() => !mochi.air, 5);
+            check(`being picked up does not stop ${move}`, mochi.move === move, mochi.move);
+        }
+        await this._reset('sleep');
+        mochi._backToBed = 'nap';
+        mochi._letGo();
+        mochi._crashed = true;
+        await until(() => !mochi.air, 5);
+        check('bumping into a wall does not end a nap', mochi.move === 'nap', mochi.move);
+
+        await this._reset('rocket');
+        mochi.h = 300;
+        mochi._tap();
+        const height = mochi.h;
+        mochi._tap();
+        check('a popped rocket does not pop again', mochi.air && mochi.h === height, mochi.h - height);
     }
 
     async _mousePlay() {
@@ -637,7 +732,7 @@ export default class MochiTest extends Extension {
         }
         check('pestering never covers the pointer', nearest > 70, `${Math.round(nearest)} px`);
         await mouse.tap(mochi);
-        check('a tap ends pestering', mochi.move === 'fly', mochi.move);
+        check('a tap ends pestering', mochi.move === 'float', mochi.move);
         await until(() => mochi.h === 0, 15);
 
         mochi = await this._reset();
