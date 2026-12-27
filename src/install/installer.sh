@@ -63,6 +63,7 @@ output=$("$HOME/.local/bin/mochi" 2>&1)
 check "mochi shows its commands" says "Usage: mochi"
 output=$("$HOME/.local/bin/mochi" dance 2>&1)
 check "an unknown command fails" test $? = 2
+check "and says so" says "does not know the command \"dance\""
 output=$(EDITOR=cat "$HOME/.local/bin/mochi" settings 2>&1)
 check "mochi settings opens the file" says "BODY_WIDTH"
 color=$XDG_CONFIG_HOME/mochi/color
@@ -92,11 +93,20 @@ check "mochi wear saves the outfit" grep -qx party "$XDG_CONFIG_HOME/mochi/wear"
 "$HOME/.local/bin/mochi" wear none > /dev/null
 check "mochi wear none also counts on New Year" grep -qx none "$XDG_CONFIG_HOME/mochi/wear"
 output=$("$HOME/.local/bin/mochi" play)
-check "mochi play lists the choices" says "dance, hug"
+check "mochi play explains what Mochi can do" says "mochi play fly       builds a rocket"
 output=$("$HOME/.local/bin/mochi" play chess 2>&1)
-check "mochi play refuses the unknown" says "Mochi can"
+check "mochi play refuses the unknown" says "Mochi does not know \"chess\""
 output=$("$HOME/.local/bin/mochi" play "dance hug" 2>&1)
-check "mochi play takes one thing at a time" says "Mochi can"
+check "mochi play takes one thing at a time" says "Mochi does not know"
+output=$("$HOME/.local/bin/mochi" --version)
+check "mochi --version shows the version" test "$output" = "Mochi $(cat "$root/dist/mochi/extension/version")"
+for command in start stop play color wear sleep settings doctor update uninstall; do
+    long=$("$HOME/.local/bin/mochi" help "$command" 2>&1)
+    output=$("$HOME/.local/bin/mochi" "$command" --help 2>&1)
+    check "mochi $command --help explains it" test -n "$output" -a "$output" = "$long" -a -e "$target"
+    output=$("$HOME/.local/bin/mochi" --help)
+    check "and mochi --help mentions it" says "mochi $command"
+done
 output=$("$HOME/.local/bin/mochi" start 2>&1)
 check "mochi start explains the first login" says "Log out and back in first"
 

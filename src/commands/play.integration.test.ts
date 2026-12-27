@@ -9,7 +9,8 @@ export default async function (world: World): Promise<void> {
     const {extension: e} = world;
     const {TRICKS} = await load('acts/index');
     const [, listed] = GLib.file_get_contents(`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`);
-    const names = new TextDecoder().decode(listed).match(/things="([^"]*)"/)?.[1].split(' ') ?? [];
+    const list = new TextDecoder().decode(listed).match(/<<'THINGS'\n([^]*?)\nTHINGS/)?.[1] ?? '';
+    const names = list.split('\n').map(line => line.split(' ')[0]);
     const missing = TRICKS.filter(k => !names.includes(k));
     const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends'].some(known => known === k));
     check('mochi play knows every trick', !missing.length && !unknown.length, `${missing} ${unknown}`);
