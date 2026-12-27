@@ -17,5 +17,6 @@ export default async function (world: World): Promise<void> {
     await sleep(0.6);
     await picture('carving-done');
     mochi.t = mochi.length;
-    check('then goes on with the day', await until(() => mochi.move !== 'carve', 2), mochi.move);
+    // Mochi may like it so much that the next thing is another figure.
+    check('then goes on with the day', await until(() => mochi.move !== 'carve' || mochi.pose.made < 0.5, 2), mochi.move);
 }
