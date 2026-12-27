@@ -24,10 +24,12 @@ export default async function (world: World): Promise<void> {
         await sleep(0.3);
         if (PHOTOS.includes(name))
             await screenshot(`move-${name}`, Math.round(mochi.x - 130), Math.round(global.stage.height - 230), 260, 230);
-        // The rest goes in fast forward.
+        // The rest goes in fast forward. Mochi may choose the same move again, and then its time starts over.
         let seconds = 0;
-        for (; mochi.move === name && seconds < LONGEST; seconds += STEP)
+        for (let before = -1; mochi.move === name && mochi.t > before && seconds < LONGEST; seconds += STEP) {
+            before = mochi.t;
             mochi.tick(STEP, mochi.clock + STEP);
+        }
         if (name !== 'night' && seconds >= LONGEST)
             endless.push(name);
     }
