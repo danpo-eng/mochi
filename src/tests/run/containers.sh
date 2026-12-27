@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests Mochi on other distros. Usage: tests/containers.sh IMAGE...
-# For example: tests/containers.sh docker.io/library/ubuntu:24.04
-# MOCHI_TEST_SUITES picks tests, as in tests/test.sh. All of them run if it is not set.
+# Tests Mochi on other distros. Usage: src/tests/run/containers.sh IMAGE...
+# For example: src/tests/run/containers.sh docker.io/library/ubuntu:24.04
+# MOCHI_TEST_SUITES picks tests, as in ./test.sh. All of them run if it is not set.
 # Needs podman or docker. Logs and screenshots end up in test-results/.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit
+cd "$(dirname "$0")/../../.." || exit
 engine=$(command -v podman || command -v docker) || { echo "This needs podman or docker." >&2; exit 1; }
 failed=()
 ./build.sh || exit
@@ -14,7 +14,7 @@ for base in "$@"; do
     name=$(basename "$base" | tr ':' '-')
     echo "=== $base"
     container=mochi-test-$name
-    if ! "$engine" build --build-arg "BASE=$base" -t "$container" -f tests/Containerfile . > /dev/null; then
+    if ! "$engine" build --build-arg "BASE=$base" -t "$container" -f src/tests/run/Containerfile . > /dev/null; then
         failed+=("$base (did not build)")
         continue
     fi

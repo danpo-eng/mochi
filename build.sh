@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Turns the TypeScript in src/ and tests/src/ into the JavaScript that GNOME runs, in dist/:
+# Turns the TypeScript in src/ into the JavaScript that GNOME runs, in dist/:
 #   dist/mochi          what people install
 #   dist/mochi.tar.gz   the same, as the installer downloads it
 #   dist/driver         the test driver
@@ -18,7 +18,7 @@ if ! cmp -s package-lock.json node_modules/.mochi-lock; then
     npm ci --ignore-scripts --no-fund --no-audit --no-update-notifier
     cp package-lock.json node_modules/.mochi-lock
 fi
-if grep -nE '(\}|^) *else\b' src/*.ts tests/src/*.ts; then
+if grep -nE '(\}|^) *else\b' -r src --include='*.ts'; then
     echo "Use match() from ts-pattern instead of else." >&2
     exit 1
 fi
@@ -26,11 +26,11 @@ fi
 rm -rf dist
 extension=dist/mochi/extension
 npx tsc -p src
-npx tsc -p tests/src
-mv dist/tests/tests/src dist/driver
+npx tsc -p src/tests
+mv dist/tests/tests dist/driver
 rm -r dist/tests "$extension/types.js" # Only types, so nothing is left of it.
 cp src/metadata.json "$extension"
-cp tests/src/metadata.json dist/driver
+cp src/tests/metadata.json dist/driver
 cp mochi install.sh LICENSE dist/mochi
 
 # GNOME cannot load npm packages, so ts-pattern travels along as a file.

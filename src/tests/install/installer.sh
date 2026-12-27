@@ -2,7 +2,7 @@
 # Tests install.sh and the mochi command in throwaway homes. Set MOCHI_TEST_ONLINE=1 to test the download too.
 set -uo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../../.." && pwd)
 uuid=mochi@desktop-pet
 
 if [[ ${1:-} != inside ]]; then
