@@ -3,6 +3,7 @@
 #   dist/mochi          what people install
 #   dist/mochi.tar.gz   the same, as the installer downloads it
 #   dist/driver         the test driver
+# ./build.sh test also runs the unit tests.
 # Uses npm if you have it, otherwise podman or docker.
 set -euo pipefail
 
@@ -10,7 +11,7 @@ cd "$(dirname "$0")"
 
 if [[ -z ${MOCHI_IN_CONTAINER:-} ]] && ! command -v npm >/dev/null; then
     engine=$(command -v podman || command -v docker) || { echo "This needs npm, podman or docker." >&2; exit 1; }
-    exec "$engine" run --rm -v "$PWD":/mochi:Z -w /mochi -e MOCHI_IN_CONTAINER=1 docker.io/library/node:22-slim bash build.sh
+    exec "$engine" run --rm -v "$PWD":/mochi:Z -w /mochi -e MOCHI_IN_CONTAINER=1 docker.io/library/node:22-slim bash build.sh "$@"
 fi
 
 # ci installs exactly what package-lock.json lists. No package may run its own scripts.
@@ -30,7 +31,7 @@ npx tsc -p src/testing
 rm "$extension/core/types.js" # Only types, so nothing is left of it.
 # The driver is an extension of its own: the tests and what they share, without Mochi.
 mkdir dist/driver
-(cd dist/tests && find . -name '*.test.js' -o -path './testing/*.js') | tar -cC dist/tests -T - | tar -xC dist/driver
+(cd dist/tests && find . -name '*.integration.test.js' -o -path './testing/*.js') | tar -cC dist/tests -T - | tar -xC dist/driver
 rm -r dist/tests
 echo "export {default} from './testing/driver.js';" > dist/driver/extension.js
 cp src/metadata.json "$extension"
@@ -52,3 +53,5 @@ done
 
 tar -czf dist/mochi.tar.gz --owner=0 --group=0 -C dist mochi
 echo "Built dist/mochi"
+
+[[ ${1:-} != test ]] || npx vitest run

@@ -4,6 +4,8 @@ import GLib from 'gi://GLib';
 import {match} from 'ts-pattern';
 
 import {attempt, report} from '../core/errors.js';
+import type {Night} from '../day/night.js';
+import {isDuring, parseNight} from '../day/night.js';
 import {setMochiColor, setMochiOutfit} from '../looks/looks.js';
 
 // The "mochi" command writes these small files. Watching them means no logging out after a change.
@@ -11,12 +13,6 @@ const FOLDER = GLib.build_filenamev([GLib.get_user_config_dir(), 'mochi']);
 const NIGHT = '22:00 7:00';
 
 type FileName = 'color' | 'wear' | 'sleep' | 'play' | 'met';
-
-// In minutes after midnight.
-export interface Night {
-    from: number;
-    to: number;
-}
 
 const pathOf = (name: FileName): string => GLib.build_filenamev([FOLDER, name]);
 
@@ -37,15 +33,6 @@ function read(name: FileName): string {
             return '';
         })
         .exhaustive();
-}
-
-// Two times such as "23:00 7:00". Null means no bedtime.
-function parseNight(text: string): Night | null {
-    const times = text.match(/^(\d{1,2}):(\d{2}) (\d{1,2}):(\d{2})$/);
-    if (!times)
-        return null;
-    const [h1, m1, h2, m2] = times.slice(1).map(Number);
-    return {from: h1 * 60 + m1, to: h2 * 60 + m2};
 }
 
 function isNewYear(): boolean {
@@ -116,12 +103,7 @@ export class Config {
     }
 
     get isNight(): boolean {
-        if (!this.night)
-            return false;
-        const now = new Date();
-        const minute = now.getHours() * 60 + now.getMinutes();
-        const {from, to} = this.night;
-        return from < to ? minute >= from && minute < to : minute >= from || minute < to;
+        return isDuring(this.night, new Date());
     }
 
     destroy(): void {

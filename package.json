@@ -10,6 +10,7 @@
     "@girs/gnome-shell": "51.0.1",
     "@girs/gtk-4.0": "5.6.0",
     "ts-pattern": "5.9.2",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

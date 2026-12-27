@@ -40,9 +40,9 @@ else
 fi
 
 # A test that no session runs would never be used.
-for file in $(find src -name '*.test.ts'); do
+for file in $(find src -name '*.integration.test.ts'); do
     test=${file#src/}
-    test=${test%.test.ts}
+    test=${test%.integration.test.ts}
     [[ $test != day/soak ]] || continue
     if ! grep -qE "^ *(session|play) .*\b$test\b" $run/run.sh src/install/journey.sh; then
         echo "FAIL no session runs $test"

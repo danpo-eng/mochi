@@ -30,6 +30,8 @@ while read -r file || [[ -n $file ]]; do
         src/commands/config.ts) picked+="$always commands looks/colors sleep day/moments on-and-off" ;;
         src/commands/*) picked+=" commands" ;;
         src/looks/*) picked+="$always looks" ;;
+        # These always run, see test.sh.
+        *.unit.test.ts) ;;
         src/desktop/*.test.ts) picked+=" desktop" ;;
         src/day/*) picked+="$always day/moments day/day" ;;
         # An act runs its own tests.

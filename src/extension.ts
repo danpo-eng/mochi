@@ -11,7 +11,7 @@ import {Visit} from './acts/friends/visit.js';
 import {TRICKS, isTrick} from './acts/index.js';
 import {Config} from './commands/config.js';
 import {Character, greeting} from './core/character.js';
-import {between, clamp, pick} from './core/math.js';
+import {between, clamp, pick, weighted} from './core/math.js';
 import type {EventName, Trick} from './core/types.js';
 import type {BatteryEvent} from './day/battery.js';
 import {Battery} from './day/battery.js';
@@ -32,17 +32,6 @@ const HINT_LIMIT = 50; // seconds, then Mochi stops teaching
 const OFTEN = [...TRICKS, ...TRICKS.filter(k => k !== 'dance')];
 const EVENTS: Record<EventName, [number, number]> = {pester: PESTER_MINUTES, visit: VISIT_MINUTES};
 const EVENT_NAMES: EventName[] = ['pester', 'visit'];
-
-function weighted<K extends string>(table: Record<K, number>): K {
-    const entries = Object.entries(table) as [K, number][];
-    let roll = Math.random() * entries.reduce((sum, [, weight]) => sum + weight, 0);
-    for (const [key, weight] of entries) {
-        roll -= weight;
-        if (roll < 0)
-            return key;
-    }
-    return entries[0][0];
-}
 
 function pointerIsFree(): boolean {
     const [px, py, mods] = global.get_pointer();
