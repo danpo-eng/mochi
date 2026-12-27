@@ -26,15 +26,22 @@ fi
 rm -rf dist
 extension=dist/mochi/extension
 npx tsc -p src
-npx tsc -p src/tests
-mv dist/tests/tests dist/driver
-rm -r dist/tests "$extension/types.js" # Only types, so nothing is left of it.
+npx tsc -p src/testing
+rm "$extension/core/types.js" # Only types, so nothing is left of it.
+# The driver is an extension of its own: the tests and what they share, without Mochi.
+mkdir dist/driver
+(cd dist/tests && find . -name '*.test.js' -o -path './testing/*.js') | tar -cC dist/tests -T - | tar -xC dist/driver
+rm -r dist/tests
+echo "export {default} from './testing/driver.js';" > dist/driver/extension.js
 cp src/metadata.json "$extension"
-cp src/tests/metadata.json dist/driver
+cp src/testing/metadata.json dist/driver
 cp mochi install.sh LICENSE dist/mochi
 
 # GNOME cannot load npm packages, so ts-pattern travels along as a file.
-sed -i "s#from 'ts-pattern'#from './ts-pattern.js'#" "$extension"/*.js
+(cd "$extension" && grep -rl "from 'ts-pattern'" .) | while read -r file; do
+    up=$(dirname "${file#./}" | sed 's#[^/.][^/]*#..#g')
+    sed -i "s#from 'ts-pattern'#from './$up/ts-pattern.js'#" "$extension/$file"
+done
 {
     echo "/* ts-pattern $(node -p 'require("./node_modules/ts-pattern/package.json").version'), https://github.com/gvergnaud/ts-pattern"
     echo
