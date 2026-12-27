@@ -22,6 +22,7 @@ const FAST_MS = 33;
 const CALM_MS = 100;
 const SLEEP_MS = 150;
 const PAUSED_MS = 500;
+const SETTLE_SECONDS = 30; // Logging in is busy enough, so Mochi says hello and then just sits.
 const MUMBLE_MINUTES: [number, number] = [3, 8];
 const MUMBLES = ['mmm… cookies…', 'five more minutes…', 'no, YOU are squishy…', 'wait for me, Pinch…', 'so many marshmallows…'];
 const HINTS = ['I\'m Mochi! Tap me!', 'Hehe! Now pick me up and throw me!'];
@@ -207,7 +208,8 @@ export default class MochiExtension extends Extension {
             return this.start(event);
         }
         const {left, right} = bounds();
-        match({habit: weighted(HABITS), quiet})
+        const habit = this.clock < SETTLE_SECONDS ? 'sit' : weighted(HABITS);
+        match({habit, quiet})
             .with({habit: 'walk'}, () => this.mochi.goTo(between(left, right)))
             .with({habit: 'fly', quiet: false}, () => this.mochi.flyAround())
             .with({habit: 'trick', quiet: false}, () => this.trick())
