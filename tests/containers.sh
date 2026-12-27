@@ -8,6 +8,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 engine=$(command -v podman || command -v docker) || { echo "This needs podman or docker." >&2; exit 1; }
 failed=()
+./build.sh || exit
 
 for base in "$@"; do
     name=$(basename "$base" | tr ':' '-')

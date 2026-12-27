@@ -1,5 +1,9 @@
 import Cairo from 'cairo';
 
+import {match} from 'ts-pattern';
+
+import type {DrawnParticle, Eyes, Outfit, ParticleKind, Point, Pose, Prop, Who} from './types.js';
+
 // Units: Mochi is about 100 wide and 89 tall, with its feet at (0, 0) and up negative.
 export const HALF = 120;
 export const ABOVE = 172;
@@ -10,7 +14,7 @@ export const FIRE = {half: 80, above: 125, below: 10};
 
 const TAU = Math.PI * 2;
 const {sin, cos, abs, min, max, floor, round, PI} = Math;
-const lerp = (a, b, k) => a + (b - a) * k;
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 
 const INK = '#2e1610';
 const CORAL = ['#e07f5e', '#f3a585', '#c4633f'];
@@ -19,29 +23,37 @@ const WOOD = ['#c98a55', '#a86a3c'];
 const MOUTH = '#7a2320', VIOLET = '#8a6be0', CRUMB = '#dda15e', WHITE = '#ffffff';
 export const FUN = [RED, GOLD, '#3fa7e0', VIOLET, WHITE];
 
-let cr = null;
+// Set while something is being drawn. Drawing at any other time is a mistake, and fails.
+const NOTHING = null as unknown as Cairo.Context;
+let cr = NOTHING;
 let alpha = 1;
-const colors = new Map();
+type Rgb = [r: number, g: number, b: number];
+const colors = new Map<string, Rgb>();
 
 // The three body tones of whoever is being drawn. Friends stay coral.
 let [BODY, LIGHT, SHADE] = CORAL;
 let mochiTones = CORAL;
 
-function rgb(hex) {
-    if (!colors.has(hex))
-        colors.set(hex, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255));
-    return colors.get(hex);
+function rgb(hex: string): Rgb {
+    const known = colors.get(hex);
+    if (known)
+        return known;
+    const part = (i: number) => parseInt(hex.slice(i, i + 2), 16) / 255;
+    const color: Rgb = [part(1), part(3), part(5)];
+    colors.set(hex, color);
+    return color;
 }
-function mix(a, b, k) {
+function mix(a: string, b: string, k: number): string {
     const from = rgb(a), to = rgb(b);
     return `#${from.map((v, i) => round(lerp(v, to[i], k) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
-let mochiOutfit = 'none';
-export function setMochiOutfit(name) {
-    mochiOutfit = name in WEAR ? name : 'none';
+let mochiOutfit: Outfit = 'none';
+const isOutfit = (name: string): name is Outfit => name in WEAR;
+export function setMochiOutfit(name: string): void {
+    mochiOutfit = isOutfit(name) ? name : 'none';
 }
 // Null goes back to coral.
-export function setMochiColor(hex) {
+export function setMochiColor(hex: string | null): void {
     if (!hex) {
         mochiTones = CORAL;
         return;
@@ -52,25 +64,25 @@ export function setMochiColor(hex) {
     const body = bright < 0.35 ? mix(hex, WHITE, (0.35 - bright) / (1 - bright)) : hex;
     mochiTones = [body, mix(body, WHITE, 0.35), mix(body, '#5a2038', 0.26)];
 }
-function paint(hex) {
+function paint(hex: string): void {
     cr.setSourceRGBA(...rgb(hex), alpha);
 }
-function fill(c) {
+function fill(c: string): void {
     paint(c);
     cr.fill();
 }
-function stroke(w, c) {
+function stroke(w: number, c: string): void {
     paint(c);
     cr.setLineWidth(w);
     cr.stroke();
 }
-function faded(a, fn) {
+function faded(a: number, fn: () => void): void {
     const old = alpha;
     alpha *= a;
     fn();
     alpha = old;
 }
-function at(x, y, r, s, fn) {
+function at(x: number, y: number, r: number, s: number, fn: () => void): void {
     cr.save();
     cr.translate(x, y);
     cr.rotate(r);
@@ -78,7 +90,7 @@ function at(x, y, r, s, fn) {
     fn();
     cr.restore();
 }
-function oval(x, y, rx, ry, r = 0, from = 0, to = TAU) {
+function oval(x: number, y: number, rx: number, ry: number, r = 0, from = 0, to = TAU): void {
     cr.save();
     cr.translate(x, y);
     cr.rotate(r);
@@ -87,15 +99,15 @@ function oval(x, y, rx, ry, r = 0, from = 0, to = TAU) {
     cr.arc(0, 0, 1, from, to);
     cr.restore();
 }
-function ell(x, y, rx, ry, c, r = 0) {
+function ell(x: number, y: number, rx: number, ry: number, c: string, r = 0): void {
     oval(x, y, rx, ry, r);
     fill(c);
 }
-function rect(x, y, w, h, c) {
+function rect(x: number, y: number, w: number, h: number, c: string): void {
     cr.rectangle(x, y, w, h);
     fill(c);
 }
-function box(x, y, w, h, r, c) {
+function box(x: number, y: number, w: number, h: number, r: number, c: string): void {
     cr.newPath();
     cr.arc(x + r, y + r, r, PI, PI * 1.5);
     cr.arc(x + w - r, y + r, r, PI * 1.5, TAU);
@@ -104,25 +116,27 @@ function box(x, y, w, h, r, c) {
     cr.closePath();
     fill(c);
 }
-function poly(c, ...pts) {
+function poly(c: string, ...pts: Point[]): void {
     cr.newPath();
     pts.forEach(([x, y]) => cr.lineTo(x, y));
     cr.closePath();
     fill(c);
 }
+type Line = [x0: number, y0: number, x1: number, y1: number];
+type Curve = [...Line, x2: number, y2: number];
+const isCurve = (p: Line | Curve): p is Curve => p.length === 6;
+
+function curveTo([x0, y0, x1, y1, x2, y2]: Curve): void {
+    cr.curveTo((x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3, (x2 + 2 * x1) / 3, (y2 + 2 * y1) / 3, x2, y2);
+}
 // A straight line for two points, a quadratic curve for three.
-function line(w, c, ...p) {
+function line(w: number, c: string, ...p: Line | Curve): void {
     cr.newPath();
     cr.moveTo(p[0], p[1]);
-    if (p.length === 6) {
-        const [x0, y0, x1, y1, x2, y2] = p;
-        cr.curveTo((x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3, (x2 + 2 * x1) / 3, (y2 + 2 * y1) / 3, x2, y2);
-    } else {
-        cr.lineTo(p[2], p[3]);
-    }
+    isCurve(p) ? curveTo(p) : cr.lineTo(p[2], p[3]);
     stroke(w, c);
 }
-const heart = (x, y, s, c, r = 0) => at(x, y, r, s, () => {
+const heart = (x: number, y: number, s: number, c: string, r = 0): void => at(x, y, r, s, () => {
     cr.newPath();
     cr.moveTo(0, 0.9);
     cr.curveTo(-1.5, -0.1, -1, -1.1, -0.45, -1);
@@ -131,67 +145,70 @@ const heart = (x, y, s, c, r = 0) => at(x, y, r, s, () => {
     cr.curveTo(1, -1.1, 1.5, -0.1, 0, 0.9);
     fill(c);
 });
-const star = (x, y, s, c, r = 0) => at(x, y, r, s, () =>
-    poly(c, ...Array.from({length: 10}, (_, i) => {
+const star = (x: number, y: number, s: number, c: string, r = 0): void => at(x, y, r, s, () =>
+    poly(c, ...Array.from({length: 10}, (_, i): Point => {
         const a = i * PI / 5 - PI / 2, q = i % 2 ? 0.48 : 1;
         return [cos(a) * q, sin(a) * q];
     })));
 
-const eyeKind = p => p.eyes === 'open' && p.blink ? 'shut' : p.eyes;
+const eyeKind = (p: Pose): Eyes => p.eyes === 'open' && p.blink ? 'shut' : p.eyes;
 
-function eye(x, y, s, p, side) {
-    const kind = eyeKind(p);
-    if (kind === 'happy')
-        return line(3 * s, INK, x - 6 * s, y + 2 * s, x, y - 8 * s, x + 6 * s, y + 2 * s);
-    if (kind === 'shut')
-        return line(2.8 * s, INK, x - 6 * s, y, x, y + 6 * s, x + 6 * s, y);
-    if (kind === 'heart')
-        return heart(x, y, 8 * s, RED);
-    if (kind === 'star')
-        return star(x, y, 8.5 * s, GOLD);
-    if (kind === 'dizzy') {
-        cr.newPath();
-        for (let a = 0; a < 14; a += 0.4)
-            cr.lineTo(x + cos(a * side + p.t * 6) * a * 0.55 * s, y + sin(a * side + p.t * 6) * a * 0.55 * s);
-        return stroke(2 * s, INK);
-    }
-    const w = kind === 'wide' ? 1.2 : 1, h = kind === 'angry' ? 0.8 : w;
+function roundEye(x: number, y: number, s: number, p: Pose, w: number, h: number): void {
     const X = x + p.lx * 2.6 * s, Y = y + p.ly * 2.4 * s;
     ell(X, Y, 5.8 * s * w, 7.6 * s * h, INK);
     ell(X - 1.8 * s, Y - 2.9 * s * h, 2.2 * s * w, 2.5 * s * h, WHITE);
     ell(X + 2 * s, Y + 2.8 * s * h, 1.1 * s, 1.2 * s, WHITE);
-    if (kind === 'angry') {
-        line(6, BODY, x + side * 10, y - 12, x - side * 7, y - 6);
-        line(3.6, INK, x + side * 9, y - 11, x - side * 8, y - 4.5);
-    }
 }
 
-function mouth(x, y, s, p) {
+function eye(x: number, y: number, s: number, p: Pose, side: number): void {
+    match(eyeKind(p))
+        .with('open', () => roundEye(x, y, s, p, 1, 1))
+        .with('wide', () => roundEye(x, y, s, p, 1.2, 1.2))
+        .with('angry', () => {
+            roundEye(x, y, s, p, 1, 0.8);
+            line(6, BODY, x + side * 10, y - 12, x - side * 7, y - 6);
+            line(3.6, INK, x + side * 9, y - 11, x - side * 8, y - 4.5);
+        })
+        .with('happy', () => line(3 * s, INK, x - 6 * s, y + 2 * s, x, y - 8 * s, x + 6 * s, y + 2 * s))
+        .with('shut', () => line(2.8 * s, INK, x - 6 * s, y, x, y + 6 * s, x + 6 * s, y))
+        .with('heart', () => heart(x, y, 8 * s, RED))
+        .with('star', () => star(x, y, 8.5 * s, GOLD))
+        .with('dizzy', () => {
+            cr.newPath();
+            for (let a = 0; a < 14; a += 0.4)
+                cr.lineTo(x + cos(a * side + p.t * 6) * a * 0.55 * s, y + sin(a * side + p.t * 6) * a * 0.55 * s);
+            stroke(2 * s, INK);
+        })
+        .exhaustive();
+}
+
+function mouth(x: number, y: number, s: number, p: Pose): void {
     x += p.lx * 1.6 * s;
     y += p.ly * 1.2 * s;
-    if (p.mouth === 'open') {
-        cr.newPath();
-        cr.moveTo(x - 6 * s, y - s);
-        cr.lineTo(x + 6 * s, y - s);
-        cr.curveTo(x + 6 * s, y + 9 * s, x - 6 * s, y + 9 * s, x - 6 * s, y - s);
-        fill(MOUTH);
-        ell(x, y + 3.9 * s, 3.2 * s, 1.8 * s, PINK);
-    } else if (p.mouth === 'o') {
-        ell(x, y + 1.5 * s, 2.6 * s, 3.2 * s, MOUTH);
-    } else if (p.mouth === 'yawn') {
-        ell(x, y + 3 * s, 5 * s, 6.5 * s, MOUTH);
-        ell(x, y + 6 * s, 3 * s, 2.4 * s, PINK);
-    } else if (p.mouth === 'chew') {
-        ell(x, y + s, (3.5 + sin(p.t * 22)) * s, (2.2 + sin(p.t * 22 + 2)) * s, MOUTH);
-    } else if (p.mouth === 'frown') {
-        line(2.4 * s, INK, x - 5 * s, y + 4 * s, x, y - 3 * s, x + 5 * s, y + 4 * s);
-    } else {
-        line(2 * s, INK, x - 5 * s, y - s, x - 3 * s, y + 4 * s, x, y);
-        line(2 * s, INK, x, y, x + 3 * s, y + 4 * s, x + 5 * s, y - s);
-    }
+    match(p.mouth)
+        .with('open', () => {
+            cr.newPath();
+            cr.moveTo(x - 6 * s, y - s);
+            cr.lineTo(x + 6 * s, y - s);
+            cr.curveTo(x + 6 * s, y + 9 * s, x - 6 * s, y + 9 * s, x - 6 * s, y - s);
+            fill(MOUTH);
+            ell(x, y + 3.9 * s, 3.2 * s, 1.8 * s, PINK);
+        })
+        .with('o', () => ell(x, y + 1.5 * s, 2.6 * s, 3.2 * s, MOUTH))
+        .with('yawn', () => {
+            ell(x, y + 3 * s, 5 * s, 6.5 * s, MOUTH);
+            ell(x, y + 6 * s, 3 * s, 2.4 * s, PINK);
+        })
+        .with('chew', () => ell(x, y + s, (3.5 + sin(p.t * 22)) * s, (2.2 + sin(p.t * 22 + 2)) * s, MOUTH))
+        .with('frown', () => line(2.4 * s, INK, x - 5 * s, y + 4 * s, x, y - 3 * s, x + 5 * s, y + 4 * s))
+        .with('smile', () => {
+            line(2 * s, INK, x - 5 * s, y - s, x - 3 * s, y + 4 * s, x, y);
+            line(2 * s, INK, x, y, x + 3 * s, y + 4 * s, x + 5 * s, y - s);
+        })
+        .exhaustive();
 }
 
-function cheeks(x, y, s, p) {
+function cheeks(x: number, y: number, s: number, p: Pose): void {
     const angry = p.eyes === 'angry';
     const r = angry ? 1.3 : 1;
     faded(p.blush, () => {
@@ -201,15 +218,15 @@ function cheeks(x, y, s, p) {
 }
 
 // Lift 0 rests at the side, 1 points up.
-function hand(d, x, y, length, lift) {
+function hand(d: number, x: number, y: number, length: number, lift: number): Point {
     const th = lerp(0.95, -1.25, lift);
     return [x * d + cos(th) * length * d, y + sin(th) * length];
 }
 
-const lifted = (p, i) => p.step === null ? 0 : max(0, sin(p.step + (i % 2) * PI)) * 6;
+const lifted = (p: Pose, i: number): number => p.step === null ? 0 : max(0, sin(p.step + (i % 2) * PI)) * 6;
 
 // Feet pointing at the viewer, with toe pads. feet lists where they are.
-function soles(feet, p, s = 1) {
+function soles(feet: number[], p: Pose, s = 1): void {
     for (const x of feet) {
         const d = Math.sign(x);
         at(x, -7 * s, d * 0.18 + sin(p.kick + d) * 0.16, s, () => {
@@ -223,7 +240,7 @@ function soles(feet, p, s = 1) {
 }
 
 // Fills the current path with the body colour, lit from the top left.
-function shaded(cx, cy, rx, ry) {
+function shaded(cx: number, cy: number, rx: number, ry: number): void {
     paint(SHADE);
     cr.fillPreserve();
     cr.save();
@@ -234,7 +251,16 @@ function shaded(cx, cy, rx, ry) {
 }
 
 // Each returns where hats and props go: hands, top of the head, mouth height, hat width.
-const CAST = {
+interface Anchors {
+    L: Point;
+    R: Point;
+    top: number;
+    my: number;
+    hat: number;
+    feet: number[];
+}
+
+const CAST: Record<Who, (p: Pose) => Anchors> = {
     mochi(p) {
         if (!p.sit) {
             [-19, 19].forEach((x, i) => {
@@ -272,7 +298,7 @@ const CAST = {
             });
         }
         const cy = -54;
-        for (const [c, d] of [[SHADE, 2.5], [BODY, 0]]) {
+        for (const [c, d] of [[SHADE, 2.5], [BODY, 0]] as [string, number][]) {
             for (let i = 0; i < 12; i++) {
                 const a = i / 12 * TAU + PI / 12 + sin(p.t * 1.3) * 0.05;
                 const q = (p.eyes === 'shut' ? 35 : 41) + (i % 2) * 4 + sin(p.t * 4 + i * 2.1) * 2;
@@ -304,7 +330,7 @@ const CAST = {
             line(17, BODY, 17 * d, -52, 18 * d, -70);
         oval(0, -39, 48, 29);
         shaded(0, -40, 48, 28);
-        for (const [h, d, lift] of [[L, -1, p.aL], [R, 1, p.aR]]) {
+        for (const [h, d, lift] of [[L, -1, p.aL], [R, 1, p.aR]] as [Point, number, number][]) {
             const up = lerp(0.3, -1.35, lift), a = d < 0 ? PI - up : up;
             const gap = 0.28 + abs(sin(p.t * (p.step === null ? 2 : 9))) * 0.35;
             cr.newPath();
@@ -323,14 +349,15 @@ const CAST = {
         return {L, R, top: -97, my: -40, hat: 1, feet: []};
     },
     pixel(p) {
-        const u = 5, r = (c, x, y, w, h) => rect(x * u, y * u, w * u, h * u, c);
-        const snap = v => round(v / 2.5) * 2.5;
+        const u = 5, r = (c: string, x: number, y: number, w: number, h: number) => rect(x * u, y * u, w * u, h * u, c);
+        const snap = (v: number) => round(v / 2.5) * 2.5;
         cr.setAntialias(Cairo.Antialias.NONE);
         if (!p.sit)
             [-7, -4, 2, 5].forEach((x, i) => r(SHADE, x, -4, 2, 4 - (lifted(p, i) > 2 ? 1 : 0) + (p.dangle ? 1 : 0)));
-        const L = hand(-1, 43, -40, 14 * p.reach, p.aL).map(snap);
-        const R = hand(1, 43, -40, 14 * p.reach, p.aR).map(snap);
-        for (const [h, d] of [[L, -1], [R, 1]]) {
+        const snapped = ([x, y]: Point): Point => [snap(x), snap(y)];
+        const L = snapped(hand(-1, 43, -40, 14 * p.reach, p.aL));
+        const R = snapped(hand(1, 43, -40, 14 * p.reach, p.aR));
+        for (const [h, d] of [[L, -1], [R, 1]] as [Point, number][]) {
             const x = min(d * 40, h[0] - u), end = max(d * 40, h[0] + u);
             const y = min(h[1] - u, -42.5), low = max(h[1] + u, -32.5);
             rect(x, -42.5, end - x, 10, BODY);
@@ -354,20 +381,23 @@ const CAST = {
         }
         r(PINK, -7, -8, 2, 1);
         r(PINK, 5, -8, 2, 1);
-        if (p.mouth === 'smile') {
-            r(INK, -1.5 + ox, -8.5, 0.75, 0.75);
-            r(INK, 0.75 + ox, -8.5, 0.75, 0.75);
-            r(INK, -0.75 + ox, -7.75, 1.5, 0.75);
-        } else {
-            const w = p.mouth === 'open' || p.mouth === 'yawn' ? 3 : 1.5;
-            r(MOUTH, -w / 2 + ox, -8.5, w, p.mouth === 'chew' ? 1 + (sin(p.t * 22) > 0 ? 0.5 : 0) : 2);
-        }
+        const hole = (w: number, h: number) => r(MOUTH, -w / 2 + ox, -8.5, w, h);
+        match(p.mouth)
+            .with('smile', () => {
+                r(INK, -1.5 + ox, -8.5, 0.75, 0.75);
+                r(INK, 0.75 + ox, -8.5, 0.75, 0.75);
+                r(INK, -0.75 + ox, -7.75, 1.5, 0.75);
+            })
+            .with('open', 'yawn', () => hole(3, 2))
+            .with('chew', () => hole(1.5, 1 + (sin(p.t * 22) > 0 ? 0.5 : 0)))
+            .with('o', 'frown', () => hole(1.5, 2))
+            .exhaustive();
         cr.setAntialias(Cairo.Antialias.DEFAULT);
         return {L, R, top: -80, my: -39, hat: 0.95, feet: [-20, 20]};
     },
 };
-const PIXEL_COLORS = {'#': INK, o: WHITE, h: RED, y: GOLD};
-const PIXEL_EYES = {
+const PIXEL_COLORS: Record<string, string> = {'#': INK, o: WHITE, h: RED, y: GOLD};
+const PIXEL_EYES: Partial<Record<Eyes, string[]>> & {open: string[]} = {
     open: ['.##.', '#o##', '####', '####', '.##.'],
     shut: ['....', '....', '....', '#..#', '.##.'],
     happy: ['....', '.##.', '#..#', '....', '....'],
@@ -376,7 +406,7 @@ const PIXEL_EYES = {
     dizzy: ['#..#', '.##.', '.##.', '#..#'],
 };
 
-const WEAR = {
+const WEAR: Record<Outfit, (a: Anchors, t: number) => void> = {
     none() {},
     phones(a) {
         const ear = a.top + 36;
@@ -410,7 +440,7 @@ const WEAR = {
     },
     flower(a) {
         at(-26, a.top + 9, -0.2, 1, () => {
-            for (const [r, s, c] of [[7.5, 6.5, WHITE], [7, 3.5, '#ffd9e2']]) {
+            for (const [r, s, c] of [[7.5, 6.5, WHITE], [7, 3.5, '#ffd9e2']] as [number, number, string][]) {
                 for (let i = 0; i < 5; i++)
                     ell(cos(i / 5 * TAU - PI / 2) * r, sin(i / 5 * TAU - PI / 2) * r, s, s, c);
             }
@@ -419,7 +449,7 @@ const WEAR = {
     },
 };
 
-function nightcap(a, t) {
+function nightcap(a: Anchors, t: number): void {
     const sway = sin(t * 2) * 2;
     at(0, a.top + 10, 0, a.hat, () => {
         cr.newPath();
@@ -438,7 +468,7 @@ function nightcap(a, t) {
 
 const COOKIE_BITES = [[10, -6], [-8, -8], [2, 6]];
 
-const PROPS = {
+const PROPS: Record<Prop, (a: Anchors, p: Pose) => void> = {
     hug(a, p) {
         const s = (p.grow - 1) * 2;
         if (s > 0.05)
@@ -449,7 +479,7 @@ const PROPS = {
         if (eaten > 3)
             return;
         const bites = COOKIE_BITES.slice(0, eaten);
-        const disc = (c, R) => poly(c, ...Array.from({length: 48}, (_, i) => {
+        const disc = (c: string, R: number) => poly(c, ...Array.from({length: 48}, (_, i): Point => {
             const n = i / 48 * TAU;
             let r = R;
             while (r > 1 && bites.some(b => Math.hypot(cos(n) * r - b[0], sin(n) * r - b[1]) < 9))
@@ -523,7 +553,7 @@ const PROPS = {
     },
 };
 
-function rainbow(p) {
+function rainbow(p: Pose): void {
     const grown = min(1, p.at / 1.5), left = min(1, max(0, (1 - p.k) * 5));
     if (grown <= 0)
         return;
@@ -535,7 +565,7 @@ function rainbow(p) {
     cr.setLineCap(Cairo.LineCap.ROUND);
 }
 
-const PARTICLES = {
+const PARTICLES: Record<ParticleKind, (q: DrawnParticle) => void> = {
     heart: q => heart(q.x, q.y, q.s, q.c, q.r),
     star: q => star(q.x, q.y, q.s, q.c, q.r + q.t * 2),
     dot: q => ell(q.x, q.y, q.s, q.s, q.c),
@@ -546,7 +576,7 @@ const PARTICLES = {
         line(0.25, q.c, 0.05, -0.8, 0.5, -0.7, 0.6, -0.2);
     }),
     z: q => at(q.x, q.y, q.r, q.s, () => {
-        for (const [w, c] of [[0.42, WHITE], [0.2, BLUE]]) {
+        for (const [w, c] of [[0.42, WHITE], [0.2, BLUE]] as [number, string][]) {
             cr.newPath();
             [[-0.4, -0.45], [0.4, -0.45], [-0.4, 0.45], [0.4, 0.45]].forEach(([x, y]) => cr.lineTo(x, y));
             stroke(w, c);
@@ -564,7 +594,7 @@ const PARTICLES = {
     },
 };
 
-function begin(context, width, half, above) {
+function begin(context: Cairo.Context, width: number, half: number, above: number): void {
     cr = context;
     alpha = 1;
     cr.scale(width / (half * 2), width / (half * 2));
@@ -575,23 +605,23 @@ function begin(context, width, half, above) {
 
 // particles are in units relative to the feet, like everything else here.
 // The bed stands on the floor, so it stays down when Mochi hops up.
-function placeBed(p, fn) {
+function placeBed(p: Pose, fn: () => void): void {
     cr.save();
     cr.translate(p.x + (1 - p.bed) * 46, p.y);
     faded(p.bed, fn);
     cr.restore();
 }
-function bedBack() {
+function bedBack(): void {
     box(-64, -72, 128, 70, 18, WOOD[1]);
     box(-57, -65, 114, 60, 13, WOOD[0]);
     box(-51, -60, 102, 40, 17, '#ece8fb');
     box(-49, -61, 98, 36, 16, WHITE);
     box(-62, -17, 124, 15, 5, '#f3ecdf');
 }
-function bedFront(p) {
+function bedFront(p: Pose): void {
     if (p.cover > 0) {
         const top = lerp(-8, -30, p.cover) - sin(p.t * 1.6) * 0.8;
-        const edge = lift => {
+        const edge = (lift: number) => {
             cr.moveTo(-60, top + 7 - lift);
             cr.curveTo(-36, top - 4 - lift, 36, top - 4 - lift, 60, top + 7 - lift);
         };
@@ -620,9 +650,9 @@ function bedFront(p) {
 }
 
 // Mochi's homemade rocket. It stands on its fins, and p.rocket runs from 0 to 1 while it is built.
-function rocket(p) {
-    const part = from => min(1, max(0, (p.rocket - from) * 4));
-    const grow = (k, fn) => k > 0 && at(0, -4, 0, k * (1 + sin(k * PI) * 0.25), () => {
+function rocket(p: Pose): void {
+    const part = (from: number) => min(1, max(0, (p.rocket - from) * 4));
+    const grow = (k: number, fn: () => void) => k > 0 && at(0, -4, 0, k * (1 + sin(k * PI) * 0.25), () => {
         cr.translate(0, 4);
         fn();
     });
@@ -667,7 +697,14 @@ function rocket(p) {
         ell(-3, -46, 3.4, 2.6, WHITE, -0.6);
     });
 }
-function noseCone(top) {
+// The rocket's tip replaces any hat, and the nightcap is part of sleeping.
+function drawHat(p: Pose, who: Who, anchors: Anchors): void {
+    if (p.aboard)
+        return noseCone(anchors.top);
+    if (p.prop !== 'sleep')
+        WEAR[who === 'mochi' ? mochiOutfit : 'none'](anchors, p.t);
+}
+function noseCone(top: number): void {
     cr.newPath();
     cr.moveTo(-21, top + 7);
     cr.curveTo(-15, top - 13, -5, top - 22, 0, top - 24);
@@ -677,7 +714,9 @@ function noseCone(top) {
     fill(RED);
 }
 
-export function drawCharacter(context, width, who, p, particles) {
+export function drawCharacter(
+    context: Cairo.Context, width: number, who: Who, p: Pose, particles: DrawnParticle[],
+): void {
     begin(context, width, HALF, ABOVE);
     [BODY, LIGHT, SHADE] = who === 'mochi' ? mochiTones : CORAL;
     if (p.shadow > 0)
@@ -697,28 +736,21 @@ export function drawCharacter(context, width, who, p, particles) {
     cr.save();
     cr.translate(p.x, -p.lift);
     cr.scale(p.grow, p.grow);
-    if (p.hang) {
-        // Upside down, swinging from the feet.
-        cr.translate(0, -90);
-        cr.rotate(PI + p.rot);
-    } else {
-        cr.translate(0, -45);
-        cr.rotate(p.rot);
-        cr.translate(0, 45);
-    }
+    // Hanging is upside down, swinging from the feet. Otherwise the body turns around its middle.
+    cr.translate(0, p.hang ? -90 : -45);
+    cr.rotate(p.hang ? PI + p.rot : p.rot);
+    cr.translate(0, p.hang ? 0 : 45);
     cr.scale(p.sx, p.sy);
     cr.save();
     cr.translate(0, p.sit ? 9 : 0);
     const anchors = CAST[who](p);
-    if (p.aboard)
-        noseCone(anchors.top);
-    else if (p.prop !== 'sleep')
-        WEAR[who === 'mochi' ? mochiOutfit : 'none'](anchors, p.t);
+    drawHat(p, who, anchors);
     cr.restore();
     if (p.sit)
         soles(anchors.feet, p);
     cr.translate(0, p.sit ? 9 : 0);
-    PROPS[p.prop]?.(anchors, p);
+    if (p.prop)
+        PROPS[p.prop](anchors, p);
     cr.restore();
     if (p.aboard)
         rocket(p);
@@ -730,10 +762,10 @@ export function drawCharacter(context, width, who, p, particles) {
         const edge = min(1, max(0, (HALF - 6 - abs(q.x)) / 16), max(0, (q.y + ABOVE - 8) / 16));
         faded(min(1, (q.life - q.t) * 2.5) * edge, () => PARTICLES[q.kind](q));
     }
-    cr = null;
+    cr = NOTHING;
 }
 
-function flame(h, w, c, t, n) {
+function flame(h: number, w: number, c: string, t: number, n: number): void {
     const lean = sin(t * 9 + n) * 3;
     cr.newPath();
     cr.moveTo(0, 0);
@@ -742,9 +774,15 @@ function flame(h, w, c, t, n) {
     fill(c);
 }
 
+export interface CampLook {
+    grow: number;
+    fire: number;
+    t: number;
+}
+
 // The camp is a tent and a fire, drawn apart because only the fire changes all the time.
 // grow and fire run from 0 to 1.
-export function drawTent(context, width, {grow, t}) {
+export function drawTent(context: Cairo.Context, width: number, {grow, t}: CampLook): void {
     begin(context, width, TENT.half, TENT.above);
     cr.scale(0.6 + grow * 0.4, grow);
     faded(0.16, () => ell(4, 1, 82, 6, '#000000'));
@@ -756,10 +794,10 @@ export function drawTent(context, width, {grow, t}) {
     poly('#7fd3cb', [18, 0], [-14, -84], [4, -30], [30, 0]);
     line(3, '#8a5a34', -14, -116, -14, -138);
     poly(RED, [-13, -138], [10 + sin(t * 4) * 2, -131], [-13, -124]);
-    cr = null;
+    cr = NOTHING;
 }
 
-export function drawFire(context, width, {grow, fire, t}) {
+export function drawFire(context: Cairo.Context, width: number, {grow, fire, t}: CampLook): void {
     begin(context, width, FIRE.half, FIRE.above);
     cr.save();
     cr.scale(grow, grow);
@@ -781,11 +819,11 @@ export function drawFire(context, width, {grow, fire, t}) {
         const k = (t * 0.45 + i / 4) % 1;
         faded((1 - k) * fire * grow, () => ell(sin(i * 9 + t * 2) * 12, -45 - k * 70, 1.8, 1.8, GOLD));
     }
-    cr = null;
+    cr = NOTHING;
 }
 
 export const BALL = 15;
-export function drawBall(context, width, spin) {
+export function drawBall(context: Cairo.Context, width: number, spin: number): void {
     begin(context, width, BALL, BALL);
     cr.rotate(spin);
     ell(0, 0, 14, 14, WHITE);
@@ -797,5 +835,5 @@ export function drawBall(context, width, spin) {
         fill(c);
     });
     ell(0, 0, 3.4, 3.4, WHITE);
-    cr = null;
+    cr = NOTHING;
 }

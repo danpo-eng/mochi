@@ -25,7 +25,7 @@ main() {
     [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi is installed for one user."
 
     uuid=mochi@desktop-pet
-    archive=${MOCHI_ARCHIVE:-https://github.com/danpo-eng/mochi/archive/refs/heads/main.tar.gz}
+    archive=${MOCHI_ARCHIVE:-https://github.com/danpo-eng/mochi/releases/latest/download/mochi.tar.gz}
     source_dir=
     if [[ -f ${BASH_SOURCE[0]:-} ]]; then
         source_dir=$(dirname "${BASH_SOURCE[0]}")
@@ -36,11 +36,18 @@ main() {
         fail "Mochi needs the GNOME desktop."
     fi
 
+    # A copy of the repository holds TypeScript, and what GNOME can run has to be built from it.
+    if [[ -n $source_dir && -d $source_dir/src ]]; then
+        source_dir=$source_dir/dist/mochi
+        [[ -f $source_dir/extension/metadata.json ]] || fail "Run ./build.sh first."
+    fi
+
     # Without a local copy, as in "curl ... | bash", download one.
     if [[ -z $source_dir || ! -f $source_dir/extension/metadata.json ]]; then
         download=$(mktemp -d)
         trap 'rm -rf "$download"' EXIT
-        fetch "$archive" | tar -xz -C "$download" --strip-components=1
+        fetch "$archive" | tar -xz -C "$download" --strip-components=1 ||
+            fail "Mochi could not be downloaded. Please try again in a few minutes."
         source_dir=$download
     fi
 

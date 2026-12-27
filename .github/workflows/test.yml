@@ -55,6 +55,14 @@ jobs:
           echo "bases=$(jq -cn '$ARGS.positional' --args "${bases[@]}")" >> "$GITHUB_OUTPUT"
           echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
 
+  # Checks the types. It also runs when no other test is needed.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./build.sh
+
   test:
     needs: pick
     if: needs.pick.outputs.tests != 'none'
@@ -79,12 +87,31 @@ jobs:
 
   # The one check to require before merging. It also passes when no tests were needed.
   passed:
-    needs: [pick, test]
+    needs: [pick, build, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           PICK: ${{ needs.pick.result }}
+          BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
-        run: '[[ $PICK == success && ( $TEST == success || $TEST == skipped ) ]]'
+        run: '[[ $PICK == success && $BUILD == success && ( $TEST == success || $TEST == skipped ) ]]'
+
+  # Publishes what was merged, once it passed. The installer downloads the latest release.
+  release:
+    needs: [pick, passed]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.pick.outputs.tests != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # Only this job may publish.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: ./build.sh
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ github.run_number }}
+        run: gh release create "$VERSION" dist/mochi.tar.gz --target "$GITHUB_SHA" --title "Mochi $VERSION" --generate-notes

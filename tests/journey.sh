@@ -18,7 +18,7 @@ check() {
 # A local copy of what GitHub serves.
 site=$(mktemp -d)
 cp "$root/install.sh" "$site"
-tar -czf "$site/mochi.tar.gz" -C "$(dirname "$root")" "$(basename "$root")/extension" "$(basename "$root")/mochi"
+cp "$root/dist/mochi.tar.gz" "$site"
 python3 -u -m http.server --bind 127.0.0.1 --directory "$site" 0 > "$site/server.log" 2>&1 &
 server=$!
 home=$(make_home)

@@ -10,7 +10,7 @@ make_home() {
     echo off > "$home/.config/mochi/sleep"
     # Mochi has met this user before, so there are no first-time hints.
     echo yes > "$home/.config/mochi/met"
-    cp -r "$root/tests/driver" "$home/.local/share/gnome-shell/extensions/mochi-test@local"
+    cp -r "$root/dist/driver" "$home/.local/share/gnome-shell/extensions/mochi-test@local"
     cat > "$home/.config/glib-2.0/settings/keyfile" <<K
 [org/gnome/shell]
 enabled-extensions=['mochi-test@local']

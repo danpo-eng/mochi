@@ -12,6 +12,8 @@ failed=0
 
 echo "Tests: $tests"
 [[ $tests != none ]] || exit 0
+# In a test container this was already built outside.
+[[ -n ${MOCHI_BUILT:-} ]] || ./build.sh || exit
 if [[ ,$tests, == *,all,* || ,$tests, == *,installer,* ]]; then
     bash tests/installer.sh || failed=1
     bash tests/journey.sh "$out/journey" || failed=1
