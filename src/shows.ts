@@ -3,24 +3,14 @@ import St from 'gi://St';
 
 import {match} from 'ts-pattern';
 
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-
 import {Character, S, addToDesktop, bounds, place} from './character.js';
-import {BALL, FIRE, SCENE, TENT, drawBall, drawFire, drawTent} from './draw.js';
-import {between, clamp, pick} from './moves.js';
+import {BALL, drawBall} from './draw.js';
+import {clamp, pick} from './moves.js';
 import type {Friend, Who} from './types.js';
 
 const FRIENDS: Friend[] = ['sunny', 'pinch', 'pixel'];
 const HELLO: Record<Who, string> = {mochi: '', sunny: 'Hi Mochi!', pinch: 'Snip snap, hello!', pixel: 'Beep boop. Hi!'};
 const BYE: Record<Who, string> = {mochi: '', sunny: 'See you soon!', pinch: 'Snip snap, bye!', pixel: 'Beep. Bye!'};
-const STORIES = [
-    'Once there was a very brave snail…',
-    'And THEN the moon sneezed!',
-    'This marshmallow is my best friend.',
-    'I can see a star shaped like us.',
-    'Do crabs snore? Asking for a friend.',
-    'Best. Trip. Ever.',
-];
 const shuffled = <T>(list: T[]): T[] => list.map((v): [number, T] => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
 
 function addScenery(width: number, height: number, draw: (cr: Cairo.Context, width: number) => void): St.DrawingArea {
@@ -35,43 +25,48 @@ function addScenery(width: number, height: number, draw: (cr: Cairo.Context, wid
 }
 
 // Friends walk in, go through the phases with Mochi, wave and walk out.
-type SharedPhase = 'arrive' | 'goodbye' | 'leave';
-type VisitPhase = 'hello' | 'ball' | 'dance' | 'chase' | 'laugh';
-type CampPhase = 'build' | 'roast' | 'sleep' | 'wake' | 'pack';
+type Phase = 'arrive' | 'hello' | 'ball' | 'dance' | 'chase' | 'laugh' | 'goodbye' | 'leave';
 
-abstract class Show<P extends string> {
+const SLOTS = [-62, 62, -190, 190]; // Mochi first, then the friends
+// Seconds. Arriving and leaving take as long as the walk does.
+const LENGTHS: Record<Phase, number> = {
+    arrive: Infinity, hello: 3, ball: 18, dance: 9, chase: 12, laugh: 3, goodbye: 3, leave: Infinity,
+};
+
+export class Visit {
     mochi: Character;
     clock: number;
     t = 0;
     done = false;
-    phase: P | SharedPhase = 'arrive';
+    phase: Phase = 'arrive';
     middle: number;
     friends: Character[];
     members: Character[];
-    _phases: (P | SharedPhase)[];
+    _phases: Phase[] = ['hello', ...shuffled<Phase>(['ball', 'dance', 'chase']), 'laugh', 'goodbye', 'leave'];
     _slots = new Map<Character, number>();
+    _ball: St.DrawingArea | null = null;
+    _from: Character | null = null;
+    _to: Character | null = null;
+    _k = 0;
+    _spin = 0;
+    _side = 1;
+    _turnAt = 0;
 
-    // Seconds. Arriving and leaving take as long as the walk does.
-    abstract lengths: Record<P | 'goodbye', number>;
-    abstract enter(phase: P | SharedPhase): void;
-    abstract act(b: Character): void;
-    abstract play(dt: number): void;
-
-    constructor(mochi: Character, guests: Friend[], slots: number[], phases: P[]) {
+    constructor(mochi: Character) {
+        const guests = shuffled(FRIENDS).slice(0, pick([1, 2, 2, 3]));
         this.mochi = mochi;
         this.clock = mochi.clock;
-        this._phases = [...phases, 'goodbye', 'leave'];
         const {edgeLeft, edgeRight, left, right} = bounds();
-        const reach = Math.max(...slots.map(Math.abs)) * S;
+        const reach = Math.max(...SLOTS.map(Math.abs)) * S;
         this.middle = clamp(mochi.x, Math.min(left + reach, (left + right) / 2), Math.max(right - reach, (left + right) / 2));
         this.friends = guests.map((who, i) => {
-            const fromLeft = slots[i + 1] < 0;
+            const fromLeft = SLOTS[i + 1] < 0;
             const friend = new Character(who, fromLeft ? edgeLeft - 70 * S : edgeRight + 70 * S, b => this.assign(b));
             friend.clock = this.clock;
             return friend;
         });
         this.members = [mochi, ...this.friends];
-        this.members.forEach((b, i) => this._slots.set(b, slots[i] * S));
+        this.members.forEach((b, i) => this._slots.set(b, SLOTS[i] * S));
         mochi.say(pick(['My friends are here!', 'Friends!!', 'Over here!']), 3);
         this._enter('arrive');
     }
@@ -102,7 +97,7 @@ abstract class Show<P extends string> {
             .otherwise(() => this.act(b));
     }
 
-    _enter(phase: P | SharedPhase): void {
+    _enter(phase: Phase): void {
         this.phase = phase;
         this.t = 0;
         this.enter(phase);
@@ -136,11 +131,11 @@ abstract class Show<P extends string> {
         this.play(dt);
         if (this.mochi.angry && this.phase !== 'leave')
             this.breakUp();
-        match<P | SharedPhase>(this.phase)
+        match(this.phase)
             .with('arrive', () => this._arriveStep())
             .with('leave', () => this._leaveStep())
             .otherwise(phase => {
-                if (this.t > this.lengths[phase as P | 'goodbye'])
+                if (this.t > LENGTHS[phase])
                     this._next();
             });
     }
@@ -169,27 +164,11 @@ abstract class Show<P extends string> {
         this.friends.forEach(b => b.destroy());
         this.friends = [];
         this.mochi.lookAt = null;
-    }
-}
-
-export class Visit extends Show<VisitPhase> {
-    // The first phase starts before these exist, so they have no value here.
-    declare _ball: St.DrawingArea | null;
-    _from: Character | null = null;
-    _to: Character | null = null;
-    _k = 0;
-    _spin = 0;
-    _side = 1;
-    _turnAt = 0;
-
-    lengths = {hello: 3, ball: 18, dance: 9, chase: 12, laugh: 3, goodbye: 3};
-
-    constructor(mochi: Character) {
-        const guests = shuffled(FRIENDS).slice(0, pick([1, 2, 2, 3]));
-        super(mochi, guests, [-62, 62, -190, 190], ['hello', ...shuffled<VisitPhase>(['ball', 'dance', 'chase']), 'laugh']);
+        this._ball?.destroy();
+        this._ball = null;
     }
 
-    enter(phase: VisitPhase | SharedPhase): void {
+    enter(phase: Phase): void {
         this._ball?.destroy();
         this._ball = null;
         this.members.forEach(b => (b.lookAt = null));
@@ -268,96 +247,5 @@ export class Visit extends Show<VisitPhase> {
         place(ball, x - BALL * S, y - BALL * S);
         ball.queue_repaint();
         this.members.forEach(b => (b.lookAt = [x, y]));
-    }
-
-    override destroy(): void {
-        super.destroy();
-        this._ball?.destroy();
-        this._ball = null;
-    }
-}
-
-export class Camp extends Show<CampPhase> {
-    lengths = {build: 3, roast: 40, sleep: 45, wake: 3, pack: 3, goodbye: 3};
-
-    _grow = 0;
-    _fire = 1;
-    _sayAgain = 5;
-    _flagAt = 0;
-    _tent: St.DrawingArea;
-    _campfire: St.DrawingArea;
-
-    constructor(mochi: Character) {
-        super(mochi, shuffled(FRIENDS).slice(0, pick([1, 2, 2])), [-106, 106, 212], ['build', 'roast', 'sleep', 'wake', 'pack']);
-        // Leave room for the tent, which stands on the left.
-        const {edgeLeft, edgeRight} = bounds();
-        if (edgeRight - edgeLeft > SCENE.half * 2 * S)
-            this.middle = clamp(this.middle, edgeLeft + SCENE.half * S, edgeRight - SCENE.half * S);
-        this.members.forEach(b => this.assign(b));
-        this._tent = this._addPart(TENT, drawTent);
-        this._campfire = this._addPart(FIRE, drawFire);
-        for (const actor of [this._tent, this._campfire]) {
-            actor.hide();
-            Main.layoutManager.uiGroup.set_child_below_sibling(actor, mochi.canvas);
-        }
-    }
-
-    _addPart(size: {half: number, above: number, below: number}, draw: typeof drawTent): St.DrawingArea {
-        return addScenery(size.half * 2 * S, (size.above + size.below) * S, (cr, width) => {
-            if (this._grow > 0.01)
-                draw(cr, width, {grow: this._grow, fire: this._fire, t: this.clock});
-        });
-    }
-
-    enter(phase: CampPhase | SharedPhase): void {
-        match(phase)
-            .with('build', () => this.mochi.say('Camping time!', 2.5))
-            .with('sleep', () => this.mochi.say('Good night, everyone.', 2.5))
-            .with('wake', () => this.mochi.say('Good morning!', 2.5))
-            .with('pack', () => this.mochi.say('Pack it up!', 2.5))
-            .with('arrive', 'roast', 'goodbye', 'leave', () => {})
-            .exhaustive();
-    }
-
-    act(b: Character): void {
-        const atFire = Math.abs(this._slot(b)) < 150 * S;
-        b.dir = b === this.mochi ? 1 : -1;
-        match(this.phase)
-            .with('build', 'pack', () => b.play('ready'))
-            .with('roast', () => b.play(atFire ? 'roast' : 'campsit'))
-            .with('sleep', () => b.play('campsleep'))
-            .with('wake', () => b.play('stretch'))
-            .with('arrive', 'goodbye', () => b.play('wave'))
-            .with('leave', () => b.play('idle'))
-            .exhaustive();
-    }
-
-    play(dt: number): void {
-        const standing = ['build', 'roast', 'sleep', 'wake'].includes(this.phase);
-        this._grow = clamp(this._grow + (standing ? dt : -dt) / 1.4, 0, 1);
-        this._fire += ((this.phase === 'sleep' ? 0.25 : 1) - this._fire) * Math.min(1, dt);
-        this._tent.visible = this._campfire.visible = this._grow > 0;
-        const {floor} = bounds();
-        place(this._tent, this.middle + (TENT.x - TENT.half) * S, floor - TENT.above * S);
-        place(this._campfire, this.middle - FIRE.half * S, floor - FIRE.above * S);
-        this._campfire.queue_repaint();
-        // Once the tent stands, only its flag moves.
-        if (this._grow < 1 || this.clock > this._flagAt) {
-            this._flagAt = this.clock + 0.25;
-            this._tent.queue_repaint();
-        }
-        this._sayAgain -= dt;
-        if (this.phase === 'roast' && this._sayAgain <= 0) {
-            const speakers = this.members.filter(b => this.atSpot(b));
-            if (speakers.length)
-                pick(speakers).say(pick(STORIES), 3.5);
-            this._sayAgain = between(5, 8);
-        }
-    }
-
-    override destroy(): void {
-        super.destroy();
-        this._tent.destroy();
-        this._campfire.destroy();
     }
 }

@@ -2,7 +2,7 @@ import {FUN, GOLD, PINK, RED} from './draw.js';
 import {P, match} from 'ts-pattern';
 
 import type {Character} from './character.js';
-import {NAP_SECONDS, SULK_SECONDS} from './settings.js';
+import {SULK_SECONDS} from './settings.js';
 import type {MoveName, Pose, SpotTrick, TravelTrick, Trick} from './types.js';
 
 const {sin, cos, abs, min, max, exp, PI} = Math;
@@ -184,23 +184,6 @@ export const MOVES: Record<MoveName, Move> = {
                 b.puff('note', between(-45, 45), -92, between(-6, 6), -20, {c: pick(NOTES)});
         },
     },
-    // By day Mochi takes short naps in the same bed.
-    nap: {
-        time: [4.4, 4.4], next: 'sleep',
-        pose: goToBed,
-    },
-    sleep: {
-        time: NAP_SECONDS, calm: true, next: 'getup',
-        start(b) {
-            b.say('zzz…', 4);
-        },
-        pose(p, t) {
-            snooze(p, t);
-            p.y = BED_HEIGHT;
-        },
-        tick: snore,
-    },
-    getup: {time: [2.6, 2.6], pose: leaveBed},
     // At night Mochi stays in bed until morning, or until asked to play from the terminal.
     bedtime: {
         time: [4.4, 4.4], next: 'night',
@@ -223,10 +206,6 @@ export const MOVES: Record<MoveName, Move> = {
             b.say(pick(['Good morning!', 'Morning! I dreamed of cookies.', 'What a good sleep!']), 3);
         },
         pose: leaveBed,
-    },
-    stretch: {
-        time: [1.6, 1.6],
-        pose: (p, _t, k) => stretch(p, k),
     },
     walk: {
         time: [60, 60], motion: 'travel',
@@ -515,36 +494,6 @@ export const MOVES: Record<MoveName, Move> = {
         time: [2, 2],
         pose: laugh,
     },
-    roast: {
-        time: [120, 120], calm: true,
-        pose(p, t, k, b) {
-            p.sit = true;
-            p.dir = b.dir;
-            p.lx = b.dir;
-            p.ly = 0.4;
-            p[b.dir < 0 ? 'aL' : 'aR'] = 0.42 + sin(t * 1.4) * 0.04;
-            p.kick = sin(t * 2) * 1.2;
-            p.eyes = t % 7 > 5.2 ? 'happy' : 'open';
-            p.prop = 'roast';
-        },
-    },
-    campsit: {
-        time: [120, 120], calm: true,
-        pose(p, t, k, b) {
-            p.sit = true;
-            p.lx = b.dir;
-            p.kick = sin(t * 2.4) * 1.5;
-            p.rot = sin(t * 1.5) * 0.04;
-            p.eyes = t % 6 > 4.2 ? 'happy' : 'open';
-            p.mouth = t % 6 > 4.2 ? 'open' : 'smile';
-        },
-    },
-    campsleep: {
-        time: [120, 120], calm: true,
-        pose: snooze,
-        tick: snore,
-    },
-
     dance: {
         time: [5.2, 5.2],
         start(b) {

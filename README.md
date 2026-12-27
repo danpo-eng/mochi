@@ -2,7 +2,7 @@
 
 Mochi is a squishy little friend who lives at the bottom of your GNOME desktop.
 
-Mochi sits around, wanders and takes short naps in bed. Sometimes Mochi builds a rocket that pops in mid-air, dances, tells jokes, falls off the top of your screen, goes camping, or invites friends over to play. You can tap, pet, drag and throw Mochi. Throw too hard and Mochi sulks until you give a cookie. At night Mochi sleeps until morning. Tap a sleeping Mochi and you only get a mumble, but `mochi play dance` always works.
+During the day Mochi sits around and keeps busy: juggling, blowing bubbles, going for a walk. Sometimes Mochi builds a rocket that pops in mid-air, dances, tells jokes, falls off the top of your screen, or invites friends over to play. You can tap, pet, drag and throw Mochi. Throw too hard and Mochi sulks until you give a cookie. Around ten at night Mochi pulls up a bed and sleeps until morning. Tap a sleeping Mochi and you only get a mumble, but `mochi play dance` always works.
 
 ## Supported systems
 
@@ -27,7 +27,7 @@ Then log out and back in. Do not use `sudo`.
 | `mochi play dance` | Ask Mochi to do something. `mochi play` lists everything |
 | `mochi color mint` | Change Mochi's color. `mochi color` lists them all |
 | `mochi wear beanie` | Dress Mochi up. `mochi wear` lists the outfits |
-| `mochi sleep 23:00 7:00` | Set when Mochi goes to bed and wakes up. `mochi sleep off` turns this off |
+| `mochi sleep 22:00 7:00` | Set when Mochi goes to bed and wakes up. `mochi sleep off` turns this off |
 | `mochi settings` | Change the size, phrases and how often things happen |
 | `mochi doctor` | Find out why Mochi is not working, and how to fix it |
 | `mochi update` | Get the newest version. Your settings are kept if they still fit, and saved as a backup if not |
