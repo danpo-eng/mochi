@@ -11,9 +11,9 @@ export default async function (world: World): Promise<void> {
     const app = world.openWindow();
     const opened = () => global.get_window_actors().map(a => a.meta_window).find(w => w?.get_wm_class() !== null);
     const ready = await until(opened, 20);
-    check('a window opens', ready);
     await sleep(1);
     const window = opened();
+    check('a window opens and stays', ready && window);
     if (!ready || !window) {
         app.force_exit();
         return;
