@@ -7,9 +7,10 @@ import {P, match} from 'ts-pattern';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ABOVE, BELOW, FUN, HALF, drawCharacter} from './draw.js';
-import {MOVES, ROCKET_SEAT, basePose, between, clamp, isTravelTrick, pick} from './moves.js';
+import {between, clamp, pick} from './math.js';
+import {MOVES, ROCKET_SEAT, basePose, isTravelTrick} from './moves.js';
 import {BODY_WIDTH, HARD_THROW, NAME, PHRASES} from './settings.js';
-import type {Eyes, MoveName, Mouth, Particle, ParticleKind, ParticleLook, Point, Pose, TravelTrick, Trick, Who} from './types.js';
+import type {Eyes, Figure, MoveName, Mouth, Particle, ParticleKind, ParticleLook, Point, Pose, TravelTrick, Trick, Who} from './types.js';
 
 export const S = BODY_WIDTH / 100;
 const GRAVITY = 1700;
@@ -110,6 +111,7 @@ export class Character {
     lookAt: Point | null = null; // null looks at the pointer
     cheer: string | null = null;
     joke: string[] = [];
+    figure: Figure = 'heart';
 
     onTouch: (() => void) | null = null;
     onAsk: (() => void) | null = null;
@@ -740,6 +742,8 @@ export class Character {
         const extra = match(p.prop)
             .with('balloon', () => 50)
             .with('juggle', () => 45)
+            .with('ball', () => 30)
+            .with('carving', () => 40)
             .with('sleep', () => 24)
             .otherwise(() => this.who === 'pinch' ? 0 : 4) + (p.aboard ? 125 : 0);
         let y = feet - (94 * p.grow * Math.max(p.sy, 0.5) + extra) * S - height - 4;

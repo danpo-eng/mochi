@@ -40,7 +40,7 @@ session() {
 }
 
 left=${wanted//,all,/,}
-session main desktop/file-watchers,day/moments,sleep/bedtime,commands/play,commands/doctor,looks/colors,play/moves,play/pick-up,play/touch,play/temper,play/hanging,friends/visits,desktop/on-and-off,desktop/windows,desktop/fullscreen,desktop/overview,looks/bubbles,desktop/scaling 900 --virtual-monitor 1280x800
+session main desktop/file-watchers,day/moments,sleep/bedtime,commands/play,commands/doctor,looks/colors,play/moves,play/rocket,play/pastimes,play/pick-up,play/touch,play/temper,play/hanging,friends/visits,desktop/on-and-off,desktop/windows,desktop/fullscreen,desktop/overview,looks/bubbles,desktop/scaling 900 --virtual-monitor 1280x800
 session small play/touch,play/temper,looks/bubbles 300 --virtual-monitor 1024x600
 session large play/touch,play/temper,desktop/scaling 300 --virtual-monitor 3840x2160
 session monitors desktop/monitors 400 --virtual-monitor 1280x800 --virtual-monitor 1920x1080

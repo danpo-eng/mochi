@@ -12,7 +12,7 @@ export const SULK_SECONDS = 90; // calms down alone after this, if there is no c
 export const HARD_THROW = 1100; // pixels per second
 
 // How often each thing gets picked. Sitting also lasts the longest.
-export const HABITS: Record<Habit, number> = {sit: 46, walk: 18, idle: 14, trick: 20, fly: 2};
+export const HABITS: Record<Habit, number> = {sit: 28, ball: 12, carve: 10, walk: 16, idle: 12, trick: 20, fly: 2};
 
 export const PHRASES = [
     'You\'ve got this!',

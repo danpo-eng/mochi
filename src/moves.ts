@@ -2,17 +2,12 @@ import {FUN, GOLD, PINK, RED} from './draw.js';
 import {P, match} from 'ts-pattern';
 
 import type {Character} from './character.js';
+import {between, clamp, ease, pick} from './math.js';
+import {PASTIMES} from './pastimes.js';
 import {SULK_SECONDS} from './settings.js';
-import type {MoveName, Pose, SpotTrick, TravelTrick, Trick} from './types.js';
+import type {Move, MoveName, Pose, SpotTrick, TravelTrick, Trick} from './types.js';
 
 const {sin, cos, abs, min, max, exp, PI} = Math;
-export const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
-export const between = (a: number, b: number): number => a + Math.random() * (b - a);
-export const clamp = (v: number, lo: number, hi: number): number => max(lo, min(hi, v));
-const ease = (k: number): number => {
-    k = clamp(k, 0, 1);
-    return k * k * (3 - 2 * k);
-};
 const NOTES = FUN.slice(0, 4);
 
 const KIND = [
@@ -37,7 +32,7 @@ export function basePose(t: number): Pose {
     return {
         x: 0, y: 0, rot: 0, sx: 1, sy: 1 + sin(t * 2.6) * 0.018, grow: 1,
         aL: 0.12, aR: 0.12, reach: 1, step: null, stride: 0, dangle: 0, sit: false, kick: 0, hang: false,
-        rocket: 0, aboard: false, flame: 0, lift: 0, tilt: 0,
+        figure: null, made: 0, rocket: 0, aboard: false, flame: 0, lift: 0, tilt: 0,
         eyes: 'open', mouth: 'smile', blush: 0.75, lx: 0, ly: 0, blink: false,
         prop: null, dir: 1, rainbow: false, bed: 0, cover: 0, shadow: 1, t, at: 0, k: 0,
     };
@@ -148,21 +143,8 @@ function leaveBed(p: Pose, t: number): void {
 // pose(p, t, k, b) shapes the body: t is seconds since the start, k runs from 0 to 1.
 // start and tick get the character, for speech and particles.
 // calm moves are redrawn less often, and quiet ones only when the pose visibly changes. Moves with motion 'travel' walk towards the character's goal.
-interface Move {
-    time: [shortest: number, longest: number]; // seconds
-    pose(p: Pose, t: number, k: number, b: Character): void;
-    start?(b: Character): void;
-    tick?(b: Character, t: number, dt: number): void;
-    next?: MoveName;
-    calm?: true;
-    quiet?: true;
-    // How the body gets around while this move plays. Without one it stays in place.
-    motion?: 'travel' | 'pester' | 'float' | 'rocket';
-    // What happens at the end, before the next move.
-    ending?: 'launch' | 'fall' | 'forgive' | 'cool down';
-}
-
 export const MOVES: Record<MoveName, Move> = {
+    ...PASTIMES,
     idle: {time: [4, 10], calm: true, quiet: true, pose() {}},
     sit: {
         time: [25, 70], calm: true, quiet: true,

@@ -11,7 +11,8 @@ import {Character, bounds, greeting} from './character.js';
 import {Battery} from './battery.js';
 import type {BatteryEvent} from './battery.js';
 import {Config} from './config.js';
-import {TRICKS, between, clamp, isTrick, pick} from './moves.js';
+import {between, clamp, pick} from './math.js';
+import {TRICKS, isTrick} from './moves.js';
 import {Visit} from './shows.js';
 import {HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './settings.js';
 import type {EventName, Trick} from './types.js';
@@ -220,6 +221,7 @@ export default class MochiExtension extends Extension {
             .with({habit: 'fly', quiet: false}, () => this.mochi.flyAround())
             .with({habit: 'trick', quiet: false}, () => this.trick())
             .with({habit: 'fly'}, {habit: 'trick'}, () => this.mochi.play('sit'))
+            .with({habit: 'ball'}, {habit: 'carve'}, ({habit}) => this.mochi.play(habit))
             .with({habit: 'sit'}, {habit: 'idle'}, ({habit}) => {
                 this.mochi.play(habit);
                 if (!quiet && Math.random() < 0.15)

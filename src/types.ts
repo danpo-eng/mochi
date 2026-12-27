@@ -1,3 +1,5 @@
+import type {Character} from './character.js';
+
 export type Point = [x: number, y: number];
 
 export type Friend = 'sunny' | 'pinch' | 'pixel';
@@ -6,9 +8,12 @@ export type Who = 'mochi' | Friend;
 export type Outfit = 'none' | 'phones' | 'party' | 'beanie' | 'flower';
 export type Eyes = 'open' | 'shut' | 'happy' | 'heart' | 'star' | 'dizzy' | 'wide' | 'angry';
 export type Mouth = 'smile' | 'open' | 'o' | 'yawn' | 'chew' | 'frown';
-export type Prop = 'hug' | 'cookie' | 'juggle' | 'party' | 'balloon' | 'bubbles' | 'sleep' | 'skate';
+export type Prop = 'hug' | 'cookie' | 'juggle' | 'party' | 'balloon' | 'bubbles' | 'sleep' | 'skate' | 'ball' | 'carving';
+export type Figure = 'heart' | 'star' | 'cat' | 'mochi';
 
-export type Habit = 'sit' | 'walk' | 'idle' | 'trick' | 'fly';
+// What Mochi does alone while sitting.
+export type Pastime = 'ball' | 'carve';
+export type Habit = Pastime | 'sit' | 'walk' | 'idle' | 'trick' | 'fly';
 export type EventName = 'pester' | 'visit';
 
 // Tricks that start on the spot, and tricks that need to get somewhere first.
@@ -19,6 +24,7 @@ export type Trick = SpotTrick | TravelTrick;
 
 export type MoveName =
     | Trick
+    | Pastime
     | 'idle' | 'sit' | 'walk' | 'hop' | 'pet' | 'wave' | 'splat' | 'dizzy' | 'sulk' | 'cookie'
     | 'bedtime' | 'night' | 'morning'
     | 'build' | 'rocket' | 'float' | 'pester'
@@ -53,6 +59,8 @@ export interface Pose {
     ly: number;
     blink: boolean;
     prop: Prop | null;
+    figure: Figure | null;  // what is being carved
+    made: number;           // how much of it, 0 to 1
     dir: number;
     rainbow: boolean;
     bed: number;
@@ -86,3 +94,18 @@ export interface Particle extends ParticleLook {
 
 // The same in drawing units, relative to the feet.
 export type DrawnParticle = Particle & {y: number};
+
+// Something Mochi can do.
+export interface Move {
+    time: [shortest: number, longest: number]; // seconds
+    pose(p: Pose, t: number, k: number, b: Character): void;
+    start?(b: Character): void;
+    tick?(b: Character, t: number, dt: number): void;
+    next?: MoveName;
+    calm?: true;
+    quiet?: true;
+    // How the body gets around while this move plays. Without one it stays in place.
+    motion?: 'travel' | 'pester' | 'float' | 'rocket';
+    // What happens at the end, before the next move.
+    ending?: 'launch' | 'fall' | 'forgive' | 'cool down';
+}

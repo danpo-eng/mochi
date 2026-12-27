@@ -33,6 +33,8 @@ while read -r file || [[ -n $file ]]; do
         src/battery.ts | src/errors.ts) picked+="$always day/moments" ;;
         src/config.ts) picked+="$always day/moments sleep commands looks/colors desktop/on-and-off" ;;
         src/draw.ts) picked+="$always looks/colors sleep play/moves friends" ;;
+        src/math.ts) echo all; exit ;;
+        src/pastimes.ts) picked+="$always play" ;;
         src/moves.ts) picked+="$always play sleep commands/play" ;;
         src/shows.ts) picked+="$always friends commands/play desktop/on-and-off" ;;
         # Everything depends on the other files, and a new file has no rule yet.
