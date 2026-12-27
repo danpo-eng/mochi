@@ -1,11 +1,15 @@
 import {FUN, GOLD, PINK, RED} from './draw.js';
-import {NAP_SECONDS} from './settings.js';
+import {P, match} from 'ts-pattern';
+
+import type {Character} from './character.js';
+import {NAP_SECONDS, SULK_SECONDS} from './settings.js';
+import type {MoveName, Pose, SpotTrick, TravelTrick, Trick} from './types.js';
 
 const {sin, cos, abs, min, max, exp, PI} = Math;
-export const pick = list => list[Math.floor(Math.random() * list.length)];
-export const between = (a, b) => a + Math.random() * (b - a);
-export const clamp = (v, lo, hi) => max(lo, min(hi, v));
-const ease = k => {
+export const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+export const between = (a: number, b: number): number => a + Math.random() * (b - a);
+export const clamp = (v: number, lo: number, hi: number): number => max(lo, min(hi, v));
+const ease = (k: number): number => {
     k = clamp(k, 0, 1);
     return k * k * (3 - 2 * k);
 };
@@ -28,7 +32,7 @@ const JOKES = [
 const BED_HEIGHT = 12;
 export const ROCKET_SEAT = 46; // how high Mochi sits in the rocket
 
-export function basePose(t) {
+export function basePose(t: number): Pose {
     return {
         x: 0, y: 0, rot: 0, sx: 1, sy: 1 + sin(t * 2.6) * 0.018, grow: 1,
         aL: 0.12, aR: 0.12, reach: 1, step: null, stride: 0, dangle: 0, sit: false, kick: 0, hang: false,
@@ -38,7 +42,7 @@ export function basePose(t) {
     };
 }
 
-function strut(p, s, b) {
+function strut(p: Pose, s: number, b: {dir: number}): void {
     p.step = s;
     p.stride = b.dir;
     // Waddles from one foot to the other.
@@ -51,7 +55,7 @@ function strut(p, s, b) {
     p.aR = 0.15 - sin(s) * 0.12;
 }
 
-function laugh(p, t) {
+function laugh(p: Pose, t: number): void {
     p.eyes = 'happy';
     p.mouth = 'open';
     p.y = abs(sin(t * 13)) * 5;
@@ -59,7 +63,7 @@ function laugh(p, t) {
     p.aL = p.aR = 0.4;
 }
 
-function yawn(p, k) {
+function yawn(p: Pose, k: number): void {
     const e = sin(k * PI);
     p.sit = true;
     p.eyes = 'shut';
@@ -68,7 +72,7 @@ function yawn(p, k) {
     p.aL = p.aR = 0.12 + e * 0.75;
 }
 
-function snooze(p, t) {
+function snooze(p: Pose, t: number): void {
     const e = ease(t);
     p.sit = true;
     p.sy = 1 - e * 0.13 + sin(t * 1.6) * 0.03;
@@ -79,29 +83,32 @@ function snooze(p, t) {
     p.prop = 'sleep';
 }
 
-function snore(b, t) {
+function snore(b: Character, t: number): void {
     if (t > 1.2 && b.every(1.8))
         b.puff('z', 40, -92, 9, -14, {s: between(10, 16), life: 3});
 }
 
 // Mochi pulls up a bed, hops in and yawns.
-function goToBed(p, t) {
-    if (t < 1.1) {
-        p.lx = 1;
-        p.aR = 0.45 + sin(t * 14) * 0.12;
-        p.rot = -0.05;
-    } else if (t < 1.7) {
-        const k = (t - 1.1) / 0.6;
-        p.y = BED_HEIGHT * k + 4 * 24 * k * (1 - k);
-        p.aL = p.aR = 0.8;
-        p.eyes = 'happy';
-    } else {
-        yawn(p, min(1, (t - 1.7) / 2.4));
-        p.y = BED_HEIGHT;
-    }
+function goToBed(p: Pose, t: number): void {
+    match(t)
+        .with(P.number.lt(1.1), () => {
+            p.lx = 1;
+            p.aR = 0.45 + sin(t * 14) * 0.12;
+            p.rot = -0.05;
+        })
+        .with(P.number.lt(1.7), () => {
+            const k = (t - 1.1) / 0.6;
+            p.y = BED_HEIGHT * k + 4 * 24 * k * (1 - k);
+            p.aL = p.aR = 0.8;
+            p.eyes = 'happy';
+        })
+        .otherwise(() => {
+            yawn(p, min(1, (t - 1.7) / 2.4));
+            p.y = BED_HEIGHT;
+        });
 }
 
-function floatAlong(p, t) {
+function floatAlong(p: Pose, t: number): void {
     p.aR = 0.98;
     p.dangle = 1;
     p.rot = sin(t * 1.8) * 0.1;
@@ -109,16 +116,52 @@ function floatAlong(p, t) {
     p.prop = 'balloon';
 }
 
-function leaveBed(p, t) {
+function stretch(p: Pose, k: number): void {
+    const e = sin(k * PI);
+    p.sy = 1 + e * 0.13;
+    p.sx = 1 - e * 0.06;
+    p.aL = p.aR = 0.12 + e * 0.85;
+    p.eyes = 'happy';
+}
+
+// Follows the shared clock, so everybody dances in step.
+function groove(p: Pose): void {
+    const b = p.t * 6.2;
+    p.rot = sin(b) * 0.14;
+    p.y = abs(sin(b)) * 10;
+    p.sy = 1 - abs(cos(b)) * 0.1;
+    p.sx = 1 + abs(cos(b)) * 0.07;
+    p.aL = 0.5 + sin(b) * 0.45;
+    p.aR = 0.5 - sin(b) * 0.45;
+    p.eyes = 'happy';
+    p.mouth = 'open';
+    p.step = b;
+}
+
+function leaveBed(p: Pose, t: number): void {
     const k = clamp((t - 1.7) / 0.6, 0, 1);
-    MOVES.stretch.pose(p, t, min(1, t / 1.6));
+    stretch(p, min(1, t / 1.6));
     p.y = BED_HEIGHT * (1 - k) + 4 * 20 * k * (1 - k);
 }
 
 // pose(p, t, k, b) shapes the body: t is seconds since the start, k runs from 0 to 1.
 // start and tick get the character, for speech and particles.
-// calm moves are redrawn less often, and quiet ones only when the pose visibly changes. travel moves walk towards the character's goal.
-export const MOVES = {
+// calm moves are redrawn less often, and quiet ones only when the pose visibly changes. Moves with motion 'travel' walk towards the character's goal.
+interface Move {
+    time: [shortest: number, longest: number]; // seconds
+    pose(p: Pose, t: number, k: number, b: Character): void;
+    start?(b: Character): void;
+    tick?(b: Character, t: number, dt: number): void;
+    next?: MoveName;
+    calm?: true;
+    quiet?: true;
+    // How the body gets around while this move plays. Without one it stays in place.
+    motion?: 'travel' | 'pester' | 'float' | 'rocket';
+    // What happens at the end, before the next move.
+    ending?: 'launch' | 'fall' | 'forgive' | 'cool down';
+}
+
+export const MOVES: Record<MoveName, Move> = {
     idle: {time: [4, 10], calm: true, quiet: true, pose() {}},
     sit: {
         time: [25, 70], calm: true, quiet: true,
@@ -129,7 +172,8 @@ export const MOVES = {
             if (c > 9 && c < 12) {
                 p.rot = sin((c - 9) / 3 * PI) * 0.12;
                 p.eyes = 'happy';
-            } else if (c > 13) {
+            }
+            if (c > 13) {
                 p.rot = sin(t * 2.5) * 0.05;
                 p.eyes = 'happy';
                 p.mouth = 'o';
@@ -182,22 +226,16 @@ export const MOVES = {
     },
     stretch: {
         time: [1.6, 1.6],
-        pose(p, t, k) {
-            const e = sin(k * PI);
-            p.sy = 1 + e * 0.13;
-            p.sx = 1 - e * 0.06;
-            p.aL = p.aR = 0.12 + e * 0.85;
-            p.eyes = 'happy';
-        },
+        pose: (p, _t, k) => stretch(p, k),
     },
     walk: {
-        time: [60, 60], travel: true,
+        time: [60, 60], motion: 'travel',
         pose(p, t, k, b) {
             strut(p, t * clamp(b.speed / 5, 8, 20), b);
         },
     },
     skate: {
-        time: [30, 30], travel: true,
+        time: [30, 30], motion: 'travel',
         start(b) {
             b.say(pick(['Cowabunga!', 'Coming through!', 'No brakes!']), 2);
         },
@@ -216,7 +254,7 @@ export const MOVES = {
         },
     },
     build: {
-        time: [3.8, 3.8],
+        time: [3.8, 3.8], ending: 'launch',
         start(b) {
             b.say(pick(['Rocket time!', 'I built this myself!', 'To the moon!']), 2);
         },
@@ -226,15 +264,17 @@ export const MOVES = {
             p.x = -50 * ease(t / 0.4) * (1 - ease(hop));
             p.lift = ROCKET_SEAT * hop + 4 * 26 * hop * (1 - hop);
             p.aboard = hop > 0.6;
-            if (t < 2.1) {
-                p.lx = 1;
-                p.aR = 0.5 + sin(t * 18) * 0.3;
-                p.y = 0;
-            } else {
-                p.aL = p.aR = 0.85;
-                p.eyes = 'happy';
-                p.mouth = 'open';
-            }
+            match(t)
+                .with(P.number.lt(2.1), () => {
+                    p.lx = 1;
+                    p.aR = 0.5 + sin(t * 18) * 0.3;
+                    p.y = 0;
+                })
+                .otherwise(() => {
+                    p.aL = p.aR = 0.85;
+                    p.eyes = 'happy';
+                    p.mouth = 'open';
+                });
             p.flame = clamp((t - 3) / 0.7, 0, 1);
             p.tilt = t > 3 ? sin(t * 45) * 0.02 : 0;
         },
@@ -249,7 +289,7 @@ export const MOVES = {
     },
     // Pops at a random moment, see character.js.
     rocket: {
-        time: [5, 11],
+        time: [5, 11], motion: 'rocket',
         start(b) {
             b.say(pick(['Wheee!', 'Blast off!', 'Look, no hands!']), 2);
         },
@@ -267,11 +307,11 @@ export const MOVES = {
         },
     },
     float: {
-        time: [60, 60],
+        time: [60, 60], motion: 'float',
         pose: floatAlong,
     },
     pester: {
-        time: [11, 14],
+        time: [11, 14], motion: 'pester',
         pose(p, t) {
             floatAlong(p, t);
             p.y = sin(t * 3) * 5;
@@ -280,7 +320,7 @@ export const MOVES = {
         },
     },
     hang: {
-        time: [9, 15],
+        time: [9, 15], ending: 'fall',
         start(b) {
             b.say(pick(['I\'m a bat!', 'You look funny upside down.', 'Hello from up here!']), 3);
         },
@@ -304,20 +344,22 @@ export const MOVES = {
     splat: {
         time: [2.8, 2.8],
         pose(p, t) {
-            if (t < 1.1) {
-                p.sy = 0.3 + exp(-t * 9) * cos(t * 30) * 0.12;
-                p.sx = 1.5;
-                p.eyes = 'dizzy';
-                p.mouth = 'o';
-                p.aL = p.aR = 0.35;
-            } else {
-                const f = t - 1.1;
-                p.sy = 1 - exp(-f * 4) * cos(f * 17) * 0.6;
-                p.sx = 1 + exp(-f * 4) * cos(f * 17) * 0.35;
-                p.eyes = f > 0.7 ? 'happy' : 'dizzy';
-                p.mouth = f > 0.7 ? 'open' : 'o';
-                p.aL = p.aR = 0.5;
-            }
+            match(t)
+                .with(P.number.lt(1.1), () => {
+                    p.sy = 0.3 + exp(-t * 9) * cos(t * 30) * 0.12;
+                    p.sx = 1.5;
+                    p.eyes = 'dizzy';
+                    p.mouth = 'o';
+                    p.aL = p.aR = 0.35;
+                })
+                .otherwise(() => {
+                    const f = t - 1.1;
+                    p.sy = 1 - exp(-f * 4) * cos(f * 17) * 0.6;
+                    p.sx = 1 + exp(-f * 4) * cos(f * 17) * 0.35;
+                    p.eyes = f > 0.7 ? 'happy' : 'dizzy';
+                    p.mouth = f > 0.7 ? 'open' : 'o';
+                    p.aL = p.aR = 0.5;
+                });
         },
         tick(b, t) {
             if (t > 1.7)
@@ -389,7 +431,7 @@ export const MOVES = {
         },
     },
     sulk: {
-        time: [90, 90],
+        time: [SULK_SECONDS, SULK_SECONDS], ending: 'cool down',
         pose(p, t) {
             p.eyes = 'angry';
             p.mouth = 'frown';
@@ -397,15 +439,17 @@ export const MOVES = {
             // Refuses to look at you.
             p.lx = p.lx > 0 ? -1 : 1;
             p.ly = 0;
-            if (t < 1.6) {
-                p.step = t * 26;
-                p.y = abs(sin(t * 13)) * 3;
-                p.aL = p.aR = 0.3 + sin(t * 26) * 0.2;
-            } else {
-                p.sit = true;
-                p.aL = p.aR = 0;
-                p.sx = 1.03 + sin(t * 3) * 0.015;
-            }
+            match(t)
+                .with(P.number.lt(1.6), () => {
+                    p.step = t * 26;
+                    p.y = abs(sin(t * 13)) * 3;
+                    p.aL = p.aR = 0.3 + sin(t * 26) * 0.2;
+                })
+                .otherwise(() => {
+                    p.sit = true;
+                    p.aL = p.aR = 0;
+                    p.sx = 1.03 + sin(t * 3) * 0.015;
+                });
         },
         tick(b) {
             if (b.every(1.4)) {
@@ -415,7 +459,7 @@ export const MOVES = {
         },
     },
     cookie: {
-        time: [4.6, 4.6],
+        time: [4.6, 4.6], ending: 'forgive',
         start(b) {
             b.say('…is that a cookie?', 1.5);
         },
@@ -461,19 +505,7 @@ export const MOVES = {
     },
     groove: {
         time: [60, 60],
-        pose(p) {
-            // Follows the shared clock, so everybody dances in step.
-            const b = p.t * 6.2;
-            p.rot = sin(b) * 0.14;
-            p.y = abs(sin(b)) * 10;
-            p.sy = 1 - abs(cos(b)) * 0.1;
-            p.sx = 1 + abs(cos(b)) * 0.07;
-            p.aL = 0.5 + sin(b) * 0.45;
-            p.aR = 0.5 - sin(b) * 0.45;
-            p.eyes = 'happy';
-            p.mouth = 'open';
-            p.step = b;
-        },
+        pose: groove,
         tick(b) {
             if (b.every(0.8))
                 b.puff('note', between(-40, 40), -92, between(-8, 8), -30, {c: pick(NOTES)});
@@ -514,12 +546,12 @@ export const MOVES = {
     },
 
     dance: {
-        trick: true, time: [5.2, 5.2],
+        time: [5.2, 5.2],
         start(b) {
             b.say(pick(['This is my song!', 'Dance with me!']), 2);
         },
         pose(p) {
-            MOVES.groove.pose(p);
+            groove(p);
             p.x = sin(p.t * 6.2) * 9;
         },
         tick(b) {
@@ -528,7 +560,7 @@ export const MOVES = {
         },
     },
     hug: {
-        trick: true, time: [3.6, 3.6],
+        time: [3.6, 3.6],
         start(b) {
             b.say(pick(['Biiig hug!', 'Come here, you.', 'Hug delivered.']), 3);
         },
@@ -549,7 +581,7 @@ export const MOVES = {
         },
     },
     kind: {
-        trick: true, time: [4.4, 4.4],
+        time: [4.4, 4.4],
         start(b) {
             b.say(pick(KIND), 4.2);
         },
@@ -561,18 +593,20 @@ export const MOVES = {
         },
     },
     joke: {
-        trick: true, time: [6.4, 6.4],
+        time: [6.4, 6.4],
         start(b) {
             b.joke = pick(JOKES);
             b.say(b.joke[0], 3.2);
         },
         pose(p, t) {
-            if (t < 3.2) {
-                p.aR = 0.55 + sin(t * 4) * 0.08;
-                p.lx = sin(t * 2);
-            } else {
-                laugh(p, t);
-            }
+            match(t)
+                .with(P.number.lt(3.2), () => {
+                    p.aR = 0.55 + sin(t * 4) * 0.08;
+                    p.lx = sin(t * 2);
+                })
+                .otherwise(() => {
+                    laugh(p, t);
+                });
         },
         tick(b, t) {
             if (t > 3.2)
@@ -580,25 +614,27 @@ export const MOVES = {
         },
     },
     sneeze: {
-        trick: true, time: [4, 4],
+        time: [4, 4],
         start(b) {
             b.say('Ah… ah…', 1.7);
         },
         pose(p, t) {
-            if (t < 1.8) {
-                p.eyes = 'shut';
-                p.mouth = 'o';
-                p.sy = 1 + ease(t / 1.8) * 0.16 + sin(t * 18) * 0.015;
-                p.rot = -ease(t / 1.8) * 0.12;
-            } else {
-                const f = t - 1.8;
-                p.eyes = f < 0.6 ? 'shut' : 'wide';
-                p.mouth = f < 0.6 ? 'open' : 'smile';
-                p.sy = 1 - exp(-f * 6) * cos(f * 16) * 0.34;
-                p.sx = 2 - p.sy;
-                p.y = f < 0.35 ? 4 * 20 * (f / 0.35) * (1 - f / 0.35) : 0;
-                p.blush = 1;
-            }
+            match(t)
+                .with(P.number.lt(1.8), () => {
+                    p.eyes = 'shut';
+                    p.mouth = 'o';
+                    p.sy = 1 + ease(t / 1.8) * 0.16 + sin(t * 18) * 0.015;
+                    p.rot = -ease(t / 1.8) * 0.12;
+                })
+                .otherwise(() => {
+                    const f = t - 1.8;
+                    p.eyes = f < 0.6 ? 'shut' : 'wide';
+                    p.mouth = f < 0.6 ? 'open' : 'smile';
+                    p.sy = 1 - exp(-f * 6) * cos(f * 16) * 0.34;
+                    p.sx = 2 - p.sy;
+                    p.y = f < 0.35 ? 4 * 20 * (f / 0.35) * (1 - f / 0.35) : 0;
+                    p.blush = 1;
+                });
         },
         tick(b, t, dt) {
             if (t < 1.8)
@@ -612,25 +648,28 @@ export const MOVES = {
         },
     },
     trip: {
-        trick: true, time: [5.4, 5.4],
+        time: [5.4, 5.4],
         pose(p, t) {
-            if (t < 1.6) {
-                strut(p, t * 13, {dir: 1});
-                p.eyes = 'happy';
-            } else if (t < 3.6) {
-                const f = min(1, (t - 1.6) / 0.35);
-                p.rot = f * f * PI / 2 + exp(-max(0, t - 1.95) * 6) * sin(max(0, t - 1.95) * 26) * 0.14;
-                p.y = sin(f * PI) * 14;
-                p.eyes = f < 1 ? 'wide' : 'dizzy';
-                p.mouth = 'o';
-                p.aL = p.aR = 0.8;
-            } else {
-                p.rot = (1 - ease((t - 3.6) / 0.5)) * PI / 2;
-                p.blush = 1;
-                p.eyes = t > 4.2 ? 'happy' : 'open';
-                p.aL = p.aR = 0.35;
-                p.lx = -0.8;
-            }
+            match(t)
+                .with(P.number.lt(1.6), () => {
+                    strut(p, t * 13, {dir: 1});
+                    p.eyes = 'happy';
+                })
+                .with(P.number.lt(3.6), () => {
+                    const f = min(1, (t - 1.6) / 0.35);
+                    p.rot = f * f * PI / 2 + exp(-max(0, t - 1.95) * 6) * sin(max(0, t - 1.95) * 26) * 0.14;
+                    p.y = sin(f * PI) * 14;
+                    p.eyes = f < 1 ? 'wide' : 'dizzy';
+                    p.mouth = 'o';
+                    p.aL = p.aR = 0.8;
+                })
+                .otherwise(() => {
+                    p.rot = (1 - ease((t - 3.6) / 0.5)) * PI / 2;
+                    p.blush = 1;
+                    p.eyes = t > 4.2 ? 'happy' : 'open';
+                    p.aL = p.aR = 0.35;
+                    p.lx = -0.8;
+                });
         },
         tick(b, t, dt) {
             if (t < 1.9)
@@ -640,7 +679,7 @@ export const MOVES = {
         },
     },
     juggle: {
-        trick: true, time: [5.4, 5.4],
+        time: [5.4, 5.4],
         start(b) {
             b.say('Watch this!', 1.6);
         },
@@ -656,27 +695,30 @@ export const MOVES = {
         },
     },
     flip: {
-        trick: true, time: [2, 2],
+        time: [2, 2],
         pose(p, t) {
-            if (t < 0.3) {
-                p.sy = 1 - ease(t / 0.3) * 0.28;
-                p.sx = 1 + ease(t / 0.3) * 0.16;
-            } else if (t < 1.1) {
-                const f = (t - 0.3) / 0.8;
-                p.y = 4 * 88 * f * (1 - f);
-                p.rot = -ease(f) * PI * 2;
-                p.aL = p.aR = 0.9;
-                p.eyes = 'wide';
-                p.mouth = 'open';
-                p.dangle = 1;
-            } else {
-                const f = t - 1.1;
-                p.sy = 1 - exp(-f * 7) * cos(f * 20) * 0.26;
-                p.sx = 2 - p.sy;
-                p.aL = p.aR = 0.95;
-                p.eyes = 'star';
-                p.mouth = 'open';
-            }
+            match(t)
+                .with(P.number.lt(0.3), () => {
+                    p.sy = 1 - ease(t / 0.3) * 0.28;
+                    p.sx = 1 + ease(t / 0.3) * 0.16;
+                })
+                .with(P.number.lt(1.1), () => {
+                    const f = (t - 0.3) / 0.8;
+                    p.y = 4 * 88 * f * (1 - f);
+                    p.rot = -ease(f) * PI * 2;
+                    p.aL = p.aR = 0.9;
+                    p.eyes = 'wide';
+                    p.mouth = 'open';
+                    p.dangle = 1;
+                })
+                .otherwise(() => {
+                    const f = t - 1.1;
+                    p.sy = 1 - exp(-f * 7) * cos(f * 20) * 0.26;
+                    p.sx = 2 - p.sy;
+                    p.aL = p.aR = 0.95;
+                    p.eyes = 'star';
+                    p.mouth = 'open';
+                });
         },
         tick(b, t) {
             if (t > 1.1)
@@ -688,22 +730,24 @@ export const MOVES = {
         },
     },
     party: {
-        trick: true, time: [3.2, 3.2],
+        time: [3.2, 3.2],
         start(b) {
             b.say('Three, two, one…', 0.9);
         },
         pose(p, t) {
             p.aR = 0.72;
             p.prop = 'party';
-            if (t < 0.9) {
-                p.aL = 0.3;
-                p.rot = -0.05;
-            } else {
-                p.eyes = 'happy';
-                p.mouth = 'open';
-                p.aL = 0.8 + sin(t * 14) * 0.15;
-                p.y = abs(sin(t * 7)) * 14;
-            }
+            match(t)
+                .with(P.number.lt(0.9), () => {
+                    p.aL = 0.3;
+                    p.rot = -0.05;
+                })
+                .otherwise(() => {
+                    p.eyes = 'happy';
+                    p.mouth = 'open';
+                    p.aL = 0.8 + sin(t * 14) * 0.15;
+                    p.y = abs(sin(t * 7)) * 14;
+                });
         },
         tick(b, t) {
             if (t > 0.9)
@@ -715,7 +759,7 @@ export const MOVES = {
         },
     },
     balloon: {
-        trick: true, time: [7, 7],
+        time: [7, 7],
         start(b) {
             b.say('Up, up and away!', 2);
         },
@@ -731,7 +775,7 @@ export const MOVES = {
         },
     },
     bubbles: {
-        trick: true, time: [5, 5],
+        time: [5, 5],
         pose(p, t) {
             p.aR = 0.58;
             p.mouth = 'o';
@@ -746,7 +790,7 @@ export const MOVES = {
         },
     },
     rainbow: {
-        trick: true, time: [5.4, 5.4],
+        time: [5.4, 5.4],
         start(b) {
             b.say('I made you a rainbow!', 3);
         },
@@ -764,5 +808,11 @@ export const MOVES = {
     },
 };
 
-// These three need to get somewhere first, see character.js.
-export const TRICKS = [...Object.keys(MOVES).filter(k => MOVES[k].trick), 'hang', 'peek', 'skate'];
+const SPOT_TRICKS: SpotTrick[] = [
+    'dance', 'hug', 'kind', 'joke', 'sneeze', 'trip', 'juggle', 'flip', 'party', 'balloon', 'bubbles', 'rainbow',
+];
+// These three need to get somewhere first, see character.ts.
+const TRAVEL_TRICKS: TravelTrick[] = ['hang', 'peek', 'skate'];
+export const TRICKS: Trick[] = [...SPOT_TRICKS, ...TRAVEL_TRICKS];
+export const isTrick = (name: string): name is Trick => TRICKS.some(trick => trick === name);
+export const isTravelTrick = (name: Trick): name is TravelTrick => TRAVEL_TRICKS.some(trick => trick === name);

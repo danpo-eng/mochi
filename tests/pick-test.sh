@@ -21,10 +21,12 @@ expect() {
 expect none README.md LICENSE
 expect installer install.sh README.md
 expect none .github/ISSUE_TEMPLATE/bug.yml
+expect none src/types.ts
+expect all package-lock.json
 expect doctor,installer,wishes mochi
-expect doctor,friendly,installer,watchers,wishes extension/battery.js mochi
-expect all extension/extension.js
-expect all extension/something-new.js README.md
+expect doctor,friendly,installer,watchers,wishes src/battery.ts mochi
+expect all src/extension.ts
+expect all src/something-new.ts README.md
 expect all .github/workflows/test.yml
 
 if [[ $(tests/pick.sh no-such-commit) == all ]]; then
@@ -34,10 +36,10 @@ else
     failed=1
 fi
 
-for file in extension/*.js; do
+for file in src/*.ts; do
     for suite in $(tests/pick.sh - <<< "$file" | tr ',' ' '); do
-        [[ $suite == all || $suite == installer ]] && continue
-        if ! grep -q "async _$suite()" tests/driver/extension.js; then
+        [[ $suite == all || $suite == none || $suite == installer ]] && continue
+        if ! grep -q "async _$suite()" tests/src/extension.ts; then
             echo "FAIL $file picks $suite, which does not exist"
             failed=1
         fi
@@ -45,7 +47,7 @@ for file in extension/*.js; do
 done
 
 # A suite that no session runs would never be tested.
-for suite in $(grep -oP '^    async _\K\w+(?=\(\) \{)' tests/driver/extension.js); do
+for suite in $(grep -oP '^    async _\K\w+(?=\(\): Promise<void> \{)' tests/src/extension.ts); do
     case $suite in
         run | closeOverview | soak) continue ;;
     esac

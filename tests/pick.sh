@@ -21,13 +21,16 @@ picked=
 while read -r file || [[ -n $file ]]; do
     case $file in
         *.md | LICENSE | .gitignore | .github/ISSUE_TEMPLATE/*) ;;
+        # Only types, which are checked while building.
+        src/types.ts) ;;
         mochi) picked+=" installer wishes doctor" ;;
         install.sh | tests/installer.sh | tests/journey.sh) picked+=" installer" ;;
-        extension/battery.js) picked+=" watchers friendly" ;;
-        extension/config.js) picked+=" watchers friendly night wishes colors lifecycle" ;;
-        extension/draw.js) picked+=" watchers colors night moves shows" ;;
-        extension/moves.js) picked+=" watchers moves night wishes pickUp mousePlay temper hanging" ;;
-        extension/shows.js) picked+=" watchers shows wishes lifecycle" ;;
+        src/battery.ts) picked+=" watchers friendly" ;;
+        src/errors.ts) picked+=" watchers friendly" ;;
+        src/config.ts) picked+=" watchers friendly night wishes colors lifecycle" ;;
+        src/draw.ts) picked+=" watchers colors night moves shows" ;;
+        src/moves.ts) picked+=" watchers moves night wishes pickUp mousePlay temper hanging" ;;
+        src/shows.ts) picked+=" watchers shows wishes lifecycle" ;;
         # Everything depends on the other files, and a new file has no rule yet.
         *) echo all; exit ;;
     esac

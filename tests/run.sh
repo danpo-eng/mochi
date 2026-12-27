@@ -17,7 +17,7 @@ run() {
     local name=$1 home
     shift
     home=$(make_home)
-    cp -r "$root/extension" "$home/.local/share/gnome-shell/extensions/mochi@desktop-pet"
+    cp -r "$root/dist/mochi/extension" "$home/.local/share/gnome-shell/extensions/mochi@desktop-pet"
     sed -i "s/^enabled-extensions=.*/enabled-extensions=['mochi@desktop-pet', 'mochi-test@local']/" \
         "$home/.config/glib-2.0/settings/keyfile"
     echo "== $name on $(gnome-shell --version)"

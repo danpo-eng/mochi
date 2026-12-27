@@ -27,7 +27,7 @@ get() { gsettings get org.gnome.shell "$1"; }
 set_key() { gsettings set org.gnome.shell "$1" "$2"; }
 is() { [[ $(get "$1") == "$2" ]] || { echo "  $1 is $(get "$1"), expected $2"; return 1; }; }
 sums() { (cd "$1" && find . -type f -exec cksum {} + | sort); }
-installed() { [[ $(sums "$root/extension") == "$(sums "$target")" ]]; }
+installed() { [[ $(sums "$root/dist/mochi/extension") == "$(sums "$target")" ]]; }
 install() { output=$(bash "$root/install.sh" 2>&1); }
 uninstall() { output=$(bash "$root/mochi" uninstall 2>&1); }
 says() { [[ $output == *"$1"* ]] || { echo "  it said: $output"; return 1; }; }
@@ -165,6 +165,15 @@ check "refuses without GNOME" says "needs the GNOME desktop"
 install_with "${tools[@]}"
 check "explains missing curl and wget" says "needs curl or wget"
 check "and installs nothing" test ! -e "$target"
+
+clone=$(mktemp -d)
+cp -r "$root/install.sh" "$root/src" "$clone"
+output=$(bash "$clone/install.sh" 2>&1)
+check "a copy of the code has to be built first" says "Run ./build.sh first"
+output=$(MOCHI_ARCHIVE=http://127.0.0.1:9/mochi.tar.gz bash 2>&1 < "$root/install.sh")
+check "says when the download fails" says "could not be downloaded"
+check "and installs nothing" test ! -e "$target"
+rm -r "$clone"
 
 old=$(mktemp -d)
 printf '#!/bin/sh\necho "GNOME Shell 40.1"\n' > "$old/gnome-shell"

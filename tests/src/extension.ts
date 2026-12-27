@@ -8,21 +8,58 @@ import System from 'system';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import type {BatteryState} from '../../src/battery.js';
+import type {Character} from '../../src/character.js';
+import type MochiExtension from '../../src/extension.js';
+import type {EventName, MoveName} from '../../src/types.js';
+
+// The installed Mochi, not a second copy.
+type Module<Name extends 'battery' | 'moves'> = {
+    battery: typeof import('../../src/battery.js'),
+    moves: typeof import('../../src/moves.js'),
+}[Name];
+const load = <Name extends 'battery' | 'moves'>(name: Name): Promise<Module<Name>> =>
+    import(`file://${Main.extensionManager.lookup(UUID)?.path}/${name}.js`);
+
+type Spot = [x: number, y: number];
+
+interface Screen {
+    connector: string;
+    mode: string;
+    width: number;
+    scales: number[];
+}
+
+interface Placement {
+    x: number;
+    scale: number;
+    primary: boolean;
+    screen: Screen;
+}
+
+// What org.gnome.Mutter.DisplayConfig answers, as far as it is used here.
+type ModeInfo = [id: string, width: number, height: number, rate: number, preferred: number, scales: number[], more: Record<string, unknown>];
+type DisplayState = [serial: number, monitors: [names: string[], modes: ModeInfo[]][]];
+
+declare global {
+    var mochiTestStarted: boolean | undefined;
+}
+
 const UUID = 'mochi@desktop-pet';
 const OUT = GLib.getenv('MOCHI_TEST_OUT');
-const SUITES = GLib.getenv('MOCHI_TEST_SUITES').split(',');
+const SUITES = (GLib.getenv('MOCHI_TEST_SUITES') ?? '').split(',');
 
-function log(line) {
+function log(line: string): void {
     const stream = Gio.File.new_for_path(`${OUT}/log.txt`).append_to(Gio.FileCreateFlags.NONE, null);
-    stream.write_all(`${line}\n`, null);
+    stream.write_all(new TextEncoder().encode(`${line}\n`), null);
     stream.close(null);
 }
-const check = (name, ok, detail = '') => log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` (${detail})`}`);
-const sleep = seconds => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, seconds * 1000, () => {
+const check = (name: string, ok: unknown, detail: unknown = ''): void => log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` (${detail})`}`);
+const sleep = (seconds: number): Promise<void> => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, seconds * 1000, () => {
     resolve();
     return GLib.SOURCE_REMOVE;
 }));
-async function until(condition, seconds) {
+async function until(condition: () => unknown, seconds: number): Promise<boolean> {
     for (const end = GLib.get_monotonic_time() + seconds * 1e6; GLib.get_monotonic_time() < end;) {
         if (condition())
             return true;
@@ -31,32 +68,33 @@ async function until(condition, seconds) {
     return Boolean(condition());
 }
 
-const readFile = path => new TextDecoder().decode(GLib.file_get_contents(path)[1]);
-async function memoryMB() {
+const readFile = (path: string): string => new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+async function memoryMB(): Promise<number> {
     for (let i = 0; i < 3; i++) {
         System.gc();
         await sleep(0.5);
     }
     const usage = readFile('/proc/self/smaps_rollup');
-    const kB = name => Number(usage.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))[1]);
+    const kB = (name: string) => Number(usage.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))?.[1]);
     // The system may move idle memory to swap, which would look like a drop.
     return (kB('Private_Dirty') + kB('Swap')) / 1024;
 }
 
-async function colorAt(x, y) {
+async function colorAt(x: number, y: number): Promise<{red: number, green: number, blue: number}> {
     const shooter = new Shell.Screenshot();
     return new Promise((resolve, reject) => shooter.pick_color(x, y, (_source, result) => {
         try {
-            resolve(shooter.pick_color_finish(result).find(v => typeof v === 'object'));
+            const found = shooter.pick_color_finish(result) as unknown as unknown[];
+            resolve(found.find(v => typeof v === 'object') as {red: number, green: number, blue: number});
         } catch (error) {
             reject(error);
         }
     }));
 }
-async function screenshot(name, x, y, width, height) {
+async function screenshot(name: string, x: number, y: number, width: number, height: number): Promise<void> {
     const stream = Gio.File.new_for_path(`${OUT}/${name}.png`).replace(null, false, Gio.FileCreateFlags.NONE, null);
     const shooter = new Shell.Screenshot();
-    await new Promise((resolve, reject) => shooter.screenshot_area(x, y, width, height, stream, (_source, result) => {
+    await new Promise<void>((resolve, reject) => shooter.screenshot_area(x, y, width, height, stream, (_source, result) => {
         try {
             shooter.screenshot_area_finish(result);
             resolve();
@@ -68,24 +106,26 @@ async function screenshot(name, x, y, width, height) {
 }
 
 class Mouse {
+    _device: Clutter.VirtualInputDevice;
+
     constructor() {
         const backend = global.stage.context?.get_backend?.() ?? Clutter.get_default_backend();
         this._device = backend.get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     }
 
-    move(x, y) {
+    move(x: number, y: number): void {
         this._device.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
     }
 
-    press(button = 1) {
+    press(button = 1): void {
         this._device.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
     }
 
-    release(button = 1) {
+    release(button = 1): void {
         this._device.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
     }
 
-    async grab(who) {
+    async grab(who: Character): Promise<Spot> {
         const at = middleOf(who);
         this.move(...at);
         await sleep(0.15);
@@ -94,13 +134,13 @@ class Mouse {
         return at;
     }
 
-    async tap(who) {
+    async tap(who: Character): Promise<void> {
         await this.grab(who);
         this.release();
         await sleep(0.2);
     }
 
-    async throw(who, dx, dy) {
+    async throw(who: Character, dx: number, dy: number): Promise<void> {
         const [x, y] = await this.grab(who);
         for (let i = 1; i <= 5; i++) {
             this.move(x + dx * i / 5, y + dy * i / 5);
@@ -112,18 +152,20 @@ class Mouse {
 }
 
 const workArea = () => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
-function middleOf(who) {
+function middleOf(who: Character): Spot {
     const [x, y] = who.hit.get_transformed_position();
     return [x + who.hit.width / 2, y + who.hit.height / 2];
 }
-function insidePrimary(who) {
+function insidePrimary(who: Character): boolean {
     const {x, y, width, height} = workArea();
     const [px, py] = middleOf(who);
     return px >= x && px < x + width && py >= y && py < y + height;
 }
 
 export default class MochiTest extends Extension {
-    enable() {
+    declare mouse: Mouse;
+
+    override enable(): void {
         // Unlocking enables every extension again, but the tests run once.
         if (globalThis.mochiTestStarted)
             return;
@@ -131,9 +173,9 @@ export default class MochiTest extends Extension {
         this._run().catch(error => log(`FAIL test crashed (${error}\n${error.stack})`)).finally(() => log('DONE'));
     }
 
-    disable() {}
+    override disable(): void {}
 
-    async _run() {
+    async _run(): Promise<void> {
         await until(() => !Main.layoutManager._startingUp, 30);
         this.mouse = new Mouse();
         if (SUITES.includes('gone')) {
@@ -153,27 +195,28 @@ export default class MochiTest extends Extension {
         this.mouse.move(...this._corner());
         for (const suite of SUITES.filter(s => s !== 'firstLogin')) {
             log(`# ${suite}`);
-            await this[`_${suite}`]();
+            await (Reflect.get(this, `_${suite}`) as () => Promise<void>).call(this);
             if (this.extension?.mochi)
                 await this._reset();
         }
     }
 
-    get extension() {
-        return Main.extensionManager.lookup(UUID)?.stateObj;
+    // Missing for a moment while a test turns Mochi off.
+    get extension(): MochiExtension {
+        return Main.extensionManager.lookup(UUID)?.stateObj as unknown as MochiExtension;
     }
 
-    get mochi() {
+    get mochi(): Character {
         return this.extension.mochi;
     }
 
     // Away from Mochi, on the primary monitor.
-    _corner() {
+    _corner(): Spot {
         const {x, y, width} = workArea();
         return [x + width * 0.2, y + 100];
     }
 
-    async _reset(move = 'idle') {
+    async _reset(move: MoveName = 'idle'): Promise<Character> {
         const {mochi} = this;
         const {x, width} = workArea();
         mochi.air = mochi.held = mochi.angry = false;
@@ -189,7 +232,7 @@ export default class MochiTest extends Extension {
         return mochi;
     }
 
-    async _closeOverview() {
+    async _closeOverview(): Promise<void> {
         // GNOME can still open it by itself just after starting, so it has to stay closed for a while.
         let closedFor = 0;
         await until(() => {
@@ -201,7 +244,7 @@ export default class MochiTest extends Extension {
     }
 
     // GNOME logs in to the overview. Mochi should wait there and greet when the desktop appears.
-    async _firstLogin() {
+    async _firstLogin(): Promise<void> {
         log('# firstLogin');
         const {mochi} = this;
         check('Mochi is there after logging in', mochi, Main.extensionManager.lookup(UUID)?.error ?? '');
@@ -224,8 +267,8 @@ export default class MochiTest extends Extension {
         check('is mostly quiet in the first half minute', busy < 16, `spoke for ${busy} s`);
     }
 
-    async _liveUninstall() {
-        const mochi = command => Gio.Subprocess.new(
+    async _liveUninstall(): Promise<void> {
+        const mochi = (command: string) => Gio.Subprocess.new(
             [`${GLib.get_home_dir()}/.local/bin/mochi`, command], Gio.SubprocessFlags.NONE);
         mochi('stop');
         check('mochi stop hides Mochi', await until(() => !this.extension?.mochi, 10));
@@ -236,11 +279,11 @@ export default class MochiTest extends Extension {
     }
 
     // Nobody reacts to the hints, so Mochi gives up teaching after a while.
-    async _learned() {
+    async _learned(): Promise<void> {
         check('stops teaching after a while', await until(() => this.extension.config.isNew === false, 40));
     }
 
-    async _watchers() {
+    async _watchers(): Promise<void> {
         const folder = Object.getPrototypeOf(Gio.File.new_for_path('/'));
         const original = folder.monitor_directory;
         folder.monitor_directory = () => {
@@ -258,9 +301,9 @@ export default class MochiTest extends Extension {
         check('and is normal again afterwards', await until(() => this.extension.config?._monitor, 5));
     }
 
-    async _friendly() {
+    async _friendly(): Promise<void> {
         const {extension: e} = this;
-        const says = text => until(() => this.mochi.bubble.visible && this.mochi.bubble.text.includes(text), 4);
+        const says = (text: string) => until(() => this.mochi.bubble.visible && this.mochi.bubble.text.includes(text), 4);
         let mochi = await this._reset('idle');
         e._hint = 0;
         e._hintAt = 0;
@@ -276,8 +319,8 @@ export default class MochiTest extends Extension {
         this.mouse.move(...this._corner());
 
         mochi = await this._reset('sit');
-        const {batteryEvent} = await import(`file://${Main.extensionManager.lookup(UUID).path}/battery.js`);
-        const at = (state, percent, present = true) => ({state, percent, present});
+        const {batteryEvent} = await load('battery');
+        const at = (state: number, percent: number, present = true): BatteryState => ({state, percent, present});
         check('notices the charger', batteryEvent(at(2, 50), at(1, 50)) === 'plugged');
         check('notices a low battery once', batteryEvent(at(2, 16), at(2, 15)) === 'low' && !batteryEvent(at(2, 15), at(2, 14)));
         check('ignores a computer without a battery', !batteryEvent(at(2, 16, false), at(2, 5, false)));
@@ -296,12 +339,12 @@ export default class MochiTest extends Extension {
 
         this.mochi.play('party');
         check('says it once', !mochi.cheer);
-        const {load} = e.config;
+        const original = e.config.load;
         let loaded = 0;
         e.config.load = () => loaded++;
         e._day = 0;
         check('looks for a new outfit on a new day', await until(() => loaded === 1, 2));
-        e.config.load = load;
+        e.config.load = original;
 
         const met = Gio.File.new_for_path(`${GLib.get_user_config_dir()}/mochi/met`);
         if (met.query_exists(null))
@@ -324,13 +367,14 @@ export default class MochiTest extends Extension {
         let started = 0;
         const start = e.start;
         e.start = () => started++;
-        for (const name of Object.keys(e.due))
+        for (const name of Object.keys(e.due) as EventName[])
             e.due[name] = 0;
-        const {TRICKS} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
-        const loud = new Set();
+        const {TRICKS} = await load('moves');
+        const loud = new Set<string>();
+        const tricks: string[] = TRICKS;
         for (let i = 0; i < 100; i++) {
             e._choose();
-            if (['build', 'rocket'].includes(mochi.move) || TRICKS.includes(mochi.move))
+            if (['build', 'rocket'].includes(mochi.move) || tricks.includes(mochi.move))
                 loud.add(mochi.move);
         }
         check('Do Not Disturb keeps Mochi calm', loud.size === 0, [...loud]);
@@ -341,22 +385,22 @@ export default class MochiTest extends Extension {
         e._choose();
         check('and they come back afterwards', started === 1, started);
         e.start = start;
-        for (const name of Object.keys(e.due))
+        for (const name of Object.keys(e.due) as EventName[])
             e._plan(name);
     }
 
-    async _wishes() {
+    async _wishes(): Promise<void> {
         const {extension: e} = this;
-        const {TRICKS} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
+        const {TRICKS} = await load('moves');
         const [, listed] = GLib.file_get_contents(`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`);
-        const names = new TextDecoder().decode(listed).match(/things="([^"]*)"/)[1].split(' ');
-        const missing = [...new Set(TRICKS)].filter(k => !names.includes(k));
-        const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends', 'camp'].includes(k));
+        const names = new TextDecoder().decode(listed).match(/things="([^"]*)"/)?.[1].split(' ') ?? [];
+        const missing = TRICKS.filter(k => !names.includes(k));
+        const unknown = names.filter(k => ![...TRICKS, 'fly', 'friends', 'camp'].some(known => known === k));
         check('mochi play knows every trick', !missing.length && !unknown.length, `${missing} ${unknown}`);
-        const ask = name => Gio.Subprocess.new(
+        const ask = (name: string) => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'play', name], Gio.SubprocessFlags.NONE);
-        const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
-        const bedtime = times => GLib.file_set_contents(`${GLib.get_user_config_dir()}/mochi/sleep`, times);
+        const hour = (add: number) => `${(new Date().getHours() + add + 24) % 24}:00`;
+        const bedtime = (times: string) => GLib.file_set_contents(`${GLib.get_user_config_dir()}/mochi/sleep`, times);
         bedtime(`${hour(-1)} ${hour(2)}`);
         await until(() => e.config.isNight, 5);
         const mochi = await this._reset('night');
@@ -373,12 +417,12 @@ export default class MochiTest extends Extension {
         ask('friends');
         await sleep(1.5);
         check('one party at a time', e.show === show);
-        e.show.destroy();
+        show?.destroy();
         e.show = null;
     }
 
-    async _doctor() {
-        const ask = () => new Promise(done => {
+    async _doctor(): Promise<void> {
+        const ask = () => new Promise<{text: string, status: number}>(done => {
             const doctor = Gio.Subprocess.new([`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, 'doctor'],
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
             doctor.communicate_utf8_async(null, null, (_, result) => {
@@ -396,11 +440,11 @@ export default class MochiTest extends Extension {
         check('and Mochi comes back', await until(() => this.extension.mochi, 5));
     }
 
-    async _night() {
+    async _night(): Promise<void> {
         const {extension: e, mochi} = this;
-        const command = (...words) => Gio.Subprocess.new(
+        const command = (...words: string[]) => Gio.Subprocess.new(
             [`${GLib.getenv('MOCHI_TEST_ROOT')}/mochi`, ...words], Gio.SubprocessFlags.NONE);
-        const hour = add => `${(new Date().getHours() + add + 24) % 24}:00`;
+        const hour = (add: number) => `${(new Date().getHours() + add + 24) % 24}:00`;
         await this._reset('nap');
         mochi.length = 4.4;
         check('falls asleep for a nap', await until(() => mochi.move === 'sleep', 6), mochi.move);
@@ -416,7 +460,7 @@ export default class MochiTest extends Extension {
         await this._reset('idle');
         command('sleep', hour(-1), hour(2));
         check('mochi sleep is picked up', await until(() => e.config.isNight, 5));
-        const picture = name => {
+        const picture = (name: string) => {
             const [x, y] = mochi.canvas.get_transformed_position().map(Math.round);
             return screenshot(name, x - 20, y, mochi.canvas.width + 40, mochi.canvas.height);
         };
@@ -458,7 +502,7 @@ export default class MochiTest extends Extension {
         check('mochi sleep off means no bedtime', await until(() => e.config.night === null, 5));
     }
 
-    async _colors() {
+    async _colors(): Promise<void> {
         const mochi = await this._reset('idle');
         const colors = {
             pink: '#f59ab5', peach: '#f7b78b', yellow: '#f4cf5d', mint: '#86d3ae', blue: '#7fb6ea',
@@ -479,7 +523,7 @@ export default class MochiTest extends Extension {
         }
     }
 
-    async _overview() {
+    async _overview(): Promise<void> {
         const mochi = await this._reset('sit');
         const spot = middleOf(mochi);
         Main.overview.show();
@@ -497,12 +541,12 @@ export default class MochiTest extends Extension {
         check('can be tapped after the overview', mochi.move === 'hop', mochi.move);
     }
 
-    async _bubbles() {
+    async _bubbles(): Promise<void> {
         const {x, y, width, height} = workArea();
         const longest = 'I am a really chatty friend with a lot to say today!';
         const mochi = await this._reset();
         const top = height - 100;
-        for (const [where, px, h] of [['left', x, 0], ['right', x + width, 0], ['top left', x, top], ['top right', x + width, top]]) {
+        for (const [where, px, h] of [['left', x, 0], ['right', x + width, 0], ['top left', x, top], ['top right', x + width, top]] as [string, number, number][]) {
             mochi.play('hang');
             mochi.length = 60;
             mochi.x = px;
@@ -517,15 +561,15 @@ export default class MochiTest extends Extension {
     }
 
     // Plays eight hours in fast forward and looks at how much attention Mochi asks for.
-    async _day() {
+    async _day(): Promise<void> {
         const {extension: e, mochi} = this;
         const hours = 8, step = 0.1;
-        GLib.source_remove(e._timer);
+        GLib.source_remove(e._timer ?? 0);
         e._timer = null;
-        const time = {}, events = {visit: 0, camp: 0, pester: 0};
+        const time: Partial<Record<MoveName, number>> = {}, events = {visit: 0, camp: 0, pester: 0};
         let talking = 0, bubbles = 0, wasTalking = false, angry = 0, showing = 0;
         const start = e.start.bind(e);
-        e.start = name => {
+        e.start = (name: EventName) => {
             events[name]++;
             start(name);
         };
@@ -542,15 +586,15 @@ export default class MochiTest extends Extension {
             if (i % 2000 === 0)
                 await sleep(0.01);
         }
-        delete e.start;
+        Reflect.deleteProperty(e, 'start');
         e._last = GLib.get_monotonic_time();
         e._schedule(33);
         const total = hours * 3600;
-        const share = seconds => `${(seconds / total * 100).toFixed(1)}%`;
-        for (const [move, seconds] of Object.entries(time).sort((a, b) => b[1] - a[1]).slice(0, 12))
+        const share = (seconds: number) => `${(seconds / total * 100).toFixed(1)}%`;
+        for (const [move, seconds] of (Object.entries(time) as [string, number][]).sort((a, b) => b[1] - a[1]).slice(0, 12))
             log(`  ${share(seconds)} ${move}`);
         log(`  per hour: ${Object.entries(events).map(([k, n]) => `${(n / hours).toFixed(1)} ${k}`).join(', ')}, ${(bubbles / hours).toFixed(0)} bubbles`);
-        const calm = ['sit', 'sleep', 'idle', 'nap', 'getup', 'campsit', 'campsleep'].reduce((sum, k) => sum + (time[k] ?? 0), 0);
+        const calm = (['sit', 'sleep', 'idle', 'nap', 'getup', 'campsit', 'campsleep'] as MoveName[]).reduce((sum, k) => sum + (time[k] ?? 0), 0);
         check('is calm for more than half of the day', calm / total > 0.5, share(calm));
         check('but also moves around a lot', calm / total < 0.88, share(calm));
         check('talks little', talking / total < 0.1, share(talking));
@@ -560,11 +604,11 @@ export default class MochiTest extends Extension {
         check('is never angry without a reason', angry === 0);
     }
 
-    async _moves() {
-        const {MOVES} = await import(`file://${Main.extensionManager.lookup(UUID).path}/moves.js`);
+    async _moves(): Promise<void> {
+        const {MOVES} = await load('moves');
         // These need a goal, a route or a friend, and are covered by the other suites.
         const skipped = ['rocket', 'float', 'pester', 'toss'];
-        for (const name of Object.keys(MOVES).filter(k => !MOVES[k].travel && !skipped.includes(k))) {
+        for (const name of (Object.keys(MOVES) as MoveName[]).filter(k => MOVES[k].motion !== 'travel' && !skipped.includes(k))) {
             const mochi = await this._reset(name);
             await sleep(1);
             if (['sit', 'sleep', 'hug', 'balloon', 'sulk'].includes(name))
@@ -580,14 +624,14 @@ export default class MochiTest extends Extension {
     }
 
     // Wherever and whenever Mochi is picked up, letting go must always end on the floor.
-    async _pickUp() {
+    async _pickUp(): Promise<void> {
         const {mouse} = this;
-        const stuck = [];
-        const starts = {
+        const stuck: string[] = [];
+        const starts: Partial<Record<MoveName, number>> = {
             idle: 0, sit: 0, walk: 0, nap: 0, sleep: 0, night: 0, getup: 0, build: 0, hop: 0, dance: 0, balloon: 0, splat: 0,
             rocket: 200, float: 200, pester: 200, hang: 300,
         };
-        for (const [move, height] of Object.entries(starts)) {
+        for (const [move, height] of Object.entries(starts) as [MoveName, number][]) {
             const mochi = await this._reset();
             const {x, width} = workArea();
             mochi.goal = x + width / 2 + 300;
@@ -631,7 +675,7 @@ export default class MochiTest extends Extension {
         await until(() => !mochi.air, 5);
         check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'nap', mochi.move);
 
-        for (const move of ['nap', 'bedtime']) {
+        for (const move of ['nap', 'bedtime'] as const) {
             await this._reset(move);
             await mouse.tap(mochi);
             check(`a tap does not stop ${move}`, mochi.move === move && mochi.bubble.visible, mochi.move);
@@ -655,7 +699,7 @@ export default class MochiTest extends Extension {
         check('a popped rocket does not pop again', mochi.air && mochi.h === height, mochi.h - height);
     }
 
-    async _mousePlay() {
+    async _mousePlay(): Promise<void> {
         const {mouse} = this;
         let mochi = await this._reset();
         await mouse.tap(mochi);
@@ -691,16 +735,16 @@ export default class MochiTest extends Extension {
         check('letting go drops gently', await until(() => !mochi.air && mochi.h === 0, 4) && !mochi.angry);
 
         mochi = await this._reset();
-        const picked = (px, py) => global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py);
+        const picked = (px: number, py: number) => global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py);
         await sleep(0.2);
         const [bx, by] = middleOf(mochi);
         check('the body takes clicks', picked(bx, by) === mochi.hit);
-        check('the space beside it does not', ![mochi.hit, mochi.canvas].includes(picked(bx + 75, by)));
+        check('the space beside it does not', ![mochi.hit, mochi.canvas].some(actor => actor === picked(bx + 75, by)));
     }
 
-    async _temper() {
+    async _temper(): Promise<void> {
         const {mouse} = this;
-        const landed = mochi => until(() => !mochi.air, 8);
+        const landed = (mochi: Character) => until(() => !mochi.air, 8);
         let mochi = await this._reset();
         await mouse.throw(mochi, -350, -250);
         check('a hard throw flies', mochi.air);
@@ -721,7 +765,7 @@ export default class MochiTest extends Extension {
 
         mochi = await this._reset();
         const {x, y, width, height} = workArea();
-        const spot = [x + width * 0.35, y + height * 0.5];
+        const spot: Spot = [x + width * 0.35, y + height * 0.5];
         mouse.move(...spot);
         this.extension.start('pester');
         let nearest = Infinity;
@@ -745,7 +789,7 @@ export default class MochiTest extends Extension {
         check('anger fades alone', await until(() => !mochi.angry, 2));
     }
 
-    async _hanging() {
+    async _hanging(): Promise<void> {
         const mochi = await this._reset();
         this.extension.trick('hang');
         check('reaches the top and hangs', await until(() => mochi.move === 'hang', 20), mochi.move);
@@ -756,17 +800,19 @@ export default class MochiTest extends Extension {
         check('gets up again', await until(() => mochi.move !== 'splat', 5));
     }
 
-    async _shows() {
+    async _shows(): Promise<void> {
         const actors = () => Main.layoutManager.uiGroup.get_n_children();
         const before = actors();
         for (const [kind, phases] of [
             ['visit', ['arrive', 'hello', 'ball', 'dance', 'chase', 'laugh', 'goodbye', 'leave']],
             ['camp', ['arrive', 'build', 'roast', 'sleep', 'wake', 'pack', 'goodbye', 'leave']],
-        ]) {
+        ] as [EventName, string[]][]) {
             await this._reset();
             this.extension.start(kind);
             const {show} = this.extension;
-            const seen = new Set();
+            const seen = new Set<string>();
+            if (!show)
+                return check(`${kind} starts`, false);
             const finished = await until(() => {
                 seen.add(show.phase);
                 if (['roast', 'ball'].includes(show.phase) && show.t > 5 && !seen.has('photo')) {
@@ -788,7 +834,7 @@ export default class MochiTest extends Extension {
         check('no actors are left behind', actors() === before, `${before} then ${actors()}`);
     }
 
-    async _lifecycle() {
+    async _lifecycle(): Promise<void> {
         const actors = () => Main.layoutManager.uiGroup.get_n_children();
         Main.extensionManager.disableExtension(UUID);
         await sleep(0.5);
@@ -803,7 +849,7 @@ export default class MochiTest extends Extension {
                 const [x, y] = await this.mouse.grab(this.mochi);
                 this.mouse.move(x + 40, y - 150);
             }, 0.3],
-        ]) {
+        ] as [string, () => unknown, number][]) {
             await this._reset();
             await start();
             await sleep(seconds);
@@ -815,7 +861,7 @@ export default class MochiTest extends Extension {
             check(`enabling after ${name} works`, await until(() => this.extension?.mochi, 3));
         }
 
-        const cli = verb => Gio.Subprocess.new(['gnome-extensions', verb, UUID], Gio.SubprocessFlags.NONE);
+        const cli = (verb: string) => Gio.Subprocess.new(['gnome-extensions', verb, UUID], Gio.SubprocessFlags.NONE);
         cli('disable');
         check('can be turned off from a terminal', await until(() => !this.extension?.mochi, 10));
         cli('enable');
@@ -829,24 +875,24 @@ export default class MochiTest extends Extension {
         check('is back after unlocking', await until(() => this.extension?.mochi, 5));
     }
 
-    _openWindow(...args) {
+    _openWindow(...args: string[]): Gio.Subprocess {
         return Gio.Subprocess.new(['gjs', '-m', `${this.path}/window.js`, ...args], Gio.SubprocessFlags.NONE);
     }
 
     // Mochi should not disturb work in a window behind it.
-    async _windows() {
+    async _windows(): Promise<void> {
         const {mouse} = this;
         const mochi = await this._reset();
         const app = this._openWindow();
-        const opened = () => global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class() !== null);
+        const opened = () => global.get_window_actors().map(a => a.meta_window).find(w => w?.get_wm_class() !== null);
         const ready = await until(opened, 20);
         check('a window opens', ready);
-        if (!ready) {
+        await sleep(1);
+        const window = opened();
+        if (!ready || !window) {
             app.force_exit();
             return;
         }
-        await sleep(1);
-        const window = opened();
         window.activate(global.get_current_time());
         await until(() => global.display.focus_window === window, 5);
         const floor = () => workArea().y + workArea().height;
@@ -859,7 +905,7 @@ export default class MochiTest extends Extension {
         await this._reset();
         const [x, y] = middleOf(mochi);
         const beside = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x + 75, y);
-        check('clicks beside Mochi reach the window', window.get_compositor_private().contains(beside), beside);
+        check('clicks beside Mochi reach the window', (window.get_compositor_private() as unknown as Clutter.Actor).contains(beside), beside);
 
         window.move_frame(true, Math.round(middle - 350), workArea().y + 20);
         await sleep(0.5);
@@ -886,10 +932,10 @@ export default class MochiTest extends Extension {
         await until(() => !opened(), 5);
     }
 
-    async _fullscreen() {
+    async _fullscreen(): Promise<void> {
         const {mochi} = this;
         const window = this._openWindow('fullscreen');
-        const covered = await until(() => Main.layoutManager.primaryMonitor.inFullscreen, 15);
+        const covered = await until(() => Main.layoutManager.primaryMonitor?.inFullscreen, 15);
         check('a full-screen window opens', covered);
         await sleep(1.5);
         const {clock} = this.extension;
@@ -900,29 +946,30 @@ export default class MochiTest extends Extension {
     }
 
     // Changes the displays the way the Settings app does.
-    async _configure(change) {
-        const call = (method, args) => new Promise((resolve, reject) => Gio.DBus.session.call(
+    async _configure(change: (screens: Screen[]) => Placement[]): Promise<void> {
+        const call = (method: string, args: GLib.Variant | null) => new Promise<unknown>((resolve, reject) => Gio.DBus.session.call(
             'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig',
             method, args, null, Gio.DBusCallFlags.NONE, -1, null, (bus, result) => {
                 try {
-                    resolve(bus.call_finish(result).recursiveUnpack());
+                    resolve(bus?.call_finish(result).recursiveUnpack());
                 } catch (error) {
                     reject(error);
                 }
             }));
-        const [serial, monitors] = await call('GetCurrentState', null);
+        const [serial, monitors] = await call('GetCurrentState', null) as DisplayState;
         const screens = monitors.map(([[connector], modes]) => {
             const mode = modes.find(m => m[6]['is-current']) ?? modes[0];
             return {connector, mode: mode[0], width: mode[1], scales: mode[5]};
         });
-        const logical = change(screens).map(({x, scale, primary, screen}) =>
+        type Logical = [number, number, number, number, boolean, [string, string, Record<string, GLib.Variant>][]];
+        const logical = change(screens).map(({x, scale, primary, screen}): Logical =>
             [x, 0, scale, 0, primary, [[screen.connector, screen.mode, {}]]]);
         const temporary = 1;
         await call('ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [serial, temporary, logical, {}]));
         await sleep(2.5);
     }
 
-    async _works(where) {
+    async _works(where: string): Promise<void> {
         const mochi = await this._reset();
         await sleep(0.4);
         const {y, height} = workArea();
@@ -933,9 +980,9 @@ export default class MochiTest extends Extension {
         check(`can be tapped ${where}`, mochi.move === 'hop', mochi.move);
     }
 
-    async _scaling() {
+    async _scaling(): Promise<void> {
         for (const wanted of [2, 1.25, 1]) {
-            let scale;
+            let scale = 1;
             await this._configure(([screen]) => {
                 scale = screen.scales.reduce((a, b) => Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a);
                 return [{x: 0, scale, primary: true, screen}];
@@ -944,7 +991,7 @@ export default class MochiTest extends Extension {
         }
     }
 
-    async _monitors() {
+    async _monitors(): Promise<void> {
         check('there are two monitors', Main.layoutManager.monitors.length === 2);
         await this._works('with two monitors');
         const {left, right} = {left: workArea().x, right: workArea().x + workArea().width};
@@ -953,7 +1000,7 @@ export default class MochiTest extends Extension {
         await until(() => !mochi.air, 8);
         check('a throw stays on its monitor', mochi.x >= left && mochi.x <= right, Math.round(mochi.x));
 
-        const both = second => ([a, b]) => [
+        const both = (second: boolean) => ([a, b]: Screen[]): Placement[] => [
             {x: 0, scale: 1, primary: !second, screen: a}, {x: a.width, scale: 1, primary: second, screen: b},
         ];
         await this._configure(both(true));
@@ -968,12 +1015,12 @@ export default class MochiTest extends Extension {
         await this._works('after plugging back in');
     }
 
-    async _soak() {
+    async _soak(): Promise<void> {
         const minutes = Number(GLib.getenv('MOCHI_TEST_SOAK') ?? 20);
         const end = GLib.get_monotonic_time() + minutes * 60e6;
-        const samples = [];
+        const samples: number[] = [];
         while (GLib.get_monotonic_time() < end) {
-            for (const kind of ['visit', 'camp']) {
+            for (const kind of ['visit', 'camp'] as const) {
                 await this._reset();
                 this.extension.start(kind);
                 await until(() => !this.extension.show, 200);
@@ -985,10 +1032,10 @@ export default class MochiTest extends Extension {
                 await until(() => this.extension?.mochi, 5);
             }
             samples.push(await memoryMB());
-            log(`memory ${samples.at(-1).toFixed(1)} MB`);
+            log(`memory ${samples[samples.length - 1].toFixed(1)} MB`);
         }
         // The first round still fills caches.
-        const growth = samples.at(-1) - samples[1];
+        const growth = samples[samples.length - 1] - samples[1];
         check(`memory stays flat over ${minutes} minutes`, growth < 10, `${growth.toFixed(1)} MB`);
     }
 }
