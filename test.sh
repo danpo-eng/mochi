@@ -2,6 +2,7 @@
 # Tests Mochi. Usage: ./test.sh [TESTS]
 #   ./test.sh                     only what your changes need
 #   ./test.sh all                 everything
+#   ./test.sh unit                only the unit tests, which take seconds
 #   ./test.sh sleep               one act, or any other folder in src
 #   ./test.sh sleep,temper        folders and single tests
 set -uo pipefail
@@ -13,8 +14,9 @@ failed=0
 
 echo "Tests: $tests"
 [[ $tests != none ]] || exit 0
-# In a test container this was already built outside.
-[[ -n ${MOCHI_BUILT:-} ]] || ./build.sh || exit
+# The unit tests always run. In a test container this already happened outside.
+[[ -n ${MOCHI_BUILT:-} ]] || ./build.sh test || exit
+[[ $tests != unit ]] || exit 0
 if [[ ,$tests, == *,all,* || ,$tests, == *,install,* ]]; then
     bash src/install/installer.sh || failed=1
     bash src/install/journey.sh "$out/journey" || failed=1

@@ -55,13 +55,13 @@ jobs:
           echo "bases=$(jq -cn '$ARGS.positional' --args "${bases[@]}")" >> "$GITHUB_OUTPUT"
           echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
 
-  # Checks the types. It also runs when no other test is needed.
+  # Checks the types and runs the unit tests, even when no other test is needed.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: ./build.sh
+      - run: ./build.sh test
 
   test:
     needs: pick

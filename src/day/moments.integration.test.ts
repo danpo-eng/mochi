@@ -1,7 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import type {BatteryState} from './battery.js';
 import type {EventName} from '../core/types.js';
 import {check, screenshot, sleep, until} from '../testing/checks.js';
 import type {World} from '../testing/world.js';
@@ -25,11 +24,6 @@ export default async function (world: World): Promise<void> {
     world.mouse.move(...world.corner());
 
     mochi = await world.reset('sit');
-    const {batteryEvent} = await load('day/battery');
-    const at = (state: number, percent: number, present = true): BatteryState => ({state, percent, present});
-    check('notices the charger', batteryEvent(at(2, 50), at(1, 50)) === 'plugged');
-    check('notices a low battery once', batteryEvent(at(2, 16), at(2, 15)) === 'low' && !batteryEvent(at(2, 15), at(2, 14)));
-    check('ignores a computer without a battery', !batteryEvent(at(2, 16, false), at(2, 5, false)));
     e._feel('low');
     check('asks for the charger', await says('plug us in'));
     mochi = await world.reset('sit');

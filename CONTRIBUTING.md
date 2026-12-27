@@ -31,11 +31,19 @@ To add an act, make a folder in `acts/`, add its moves to `acts/index.ts`, and i
 
 ## Tests
 
-A test sits next to what it tests and ends in `.test.ts`. It runs in a real GNOME that stays hidden, with a virtual mouse. `acts/acts.test.ts` checks every move Mochi has, so most new moves need no test of their own. If yours does, add its name to a session in `src/testing/run/run.sh`.
+Tests sit next to what they test. There are two kinds:
+
+| File name | What it is for | Where it runs |
+|---|---|---|
+| `night.unit.test.ts` | Rules and numbers | [Vitest](https://vitest.dev), in seconds |
+| `sleep.integration.test.ts` | Playing with Mochi like a person does | A real GNOME that stays hidden, with a virtual mouse |
+
+Prefer a unit test when it can catch the mistake. `acts/acts.unit.test.ts` plays and draws every move Mochi has, so most new moves need no test of their own. Add the name of a new integration test to a session in `src/testing/run/run.sh`.
 
 | Command | What it runs |
 |---|---|
 | `./test.sh` | What your changes need |
+| `./test.sh unit` | Only the unit tests |
 | `./test.sh sleep,temper` | The folders and tests you name |
 | `./test.sh all` | Everything |
 | `src/testing/run/containers.sh docker.io/library/debian:13` | Everything, on another distro |

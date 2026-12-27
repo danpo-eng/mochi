@@ -55,7 +55,7 @@ export default class MochiTest extends Extension {
 
     async _test(name: string, world: World): Promise<void> {
         log(`# ${name}`);
-        const test = await import(`../${name}.test.js`) as {default: Test};
+        const test = await import(`../${name}.integration.test.js`) as {default: Test};
         await test.default(world);
     }
 }
