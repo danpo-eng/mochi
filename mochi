@@ -21,7 +21,7 @@ Usage: mochi COMMAND
   play NAME   ask Mochi to do something, for example: mochi play dance
   color NAME  change Mochi's color, for example: mochi color mint
   wear NAME   dress Mochi up, for example: mochi wear beanie
-  sleep 23:00 7:00
+  sleep 22:00 7:00
               set when Mochi goes to bed and wakes up (or: mochi sleep off)
   settings    change the size, phrases and how often things happen
   doctor      find out why Mochi is not working
@@ -77,7 +77,7 @@ wear() {
 }
 
 play() {
-    local name=${1:-} things="dance hug kind joke juggle flip party balloon bubbles rainbow sneeze trip hang peek skate fly friends camp"
+    local name=${1:-} things="dance hug kind joke juggle flip party balloon bubbles rainbow sneeze trip hang peek skate fly friends"
     if [[ -z $name || $name == *" "* || " $things " != *" $name "* ]]; then
         echo "Mochi can: ${things// /, }"
         [[ -z $name ]] || exit 2
@@ -97,7 +97,7 @@ minutes() {
 sleep_times() {
     local time='^([01]?[0-9]|2[0-3]):[0-5][0-9]$'
     if [[ $# -eq 0 ]]; then
-        echo "Bedtime and wake-up time: $(cat "$config/sleep" 2>/dev/null || echo "23:00 7:00")"
+        echo "Bedtime and wake-up time: $(cat "$config/sleep" 2>/dev/null || echo "22:00 7:00")"
         echo "Change them with: mochi sleep 22:30 8:00"
         echo "No bedtime: mochi sleep off"
         return
@@ -112,7 +112,7 @@ sleep_times() {
         echo "$1 $2" > "$config/sleep"
         echo "Mochi sleeps from $1 to $2. To wake Mochi early: mochi play dance"
     else
-        echo "Use two different 24-hour times, for example: mochi sleep 23:00 7:00" >&2
+        echo "Use two different 24-hour times, for example: mochi sleep 22:00 7:00" >&2
         exit 2
     fi
 }
