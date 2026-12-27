@@ -17,11 +17,17 @@ echo "Tests: $tests"
 # The unit tests always run. In a test container this already happened outside.
 [[ -n ${MOCHI_BUILT:-} ]] || ./build.sh test || exit
 [[ $tests != unit ]] || exit 0
+pids=()
 if [[ ,$tests, == *,all,* || ,$tests, == *,install,* ]]; then
-    bash src/install/installer.sh || failed=1
-    bash src/install/journey.sh "$out/journey" || failed=1
+    mkdir -p "$out"
+    (bash src/install/installer.sh && bash src/install/journey.sh "$out/journey") > "$out/install.txt" 2>&1 &
+    pids+=($!)
 fi
 if [[ $tests != install ]]; then
     MOCHI_TEST_SUITES=$tests bash src/testing/run/run.sh "$out" || failed=1
 fi
+for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+    cat "$out/install.txt"
+done
 exit "$failed"
