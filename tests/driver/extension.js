@@ -614,6 +614,29 @@ export default class MochiTest extends Extension {
                 stuck.push(`${move}: held ${held}, then ${mochi.move} at ${Math.round(mochi.h)}`);
         }
         check('always falls when let go', stuck.length === 0, stuck.join('; '));
+
+        const mochi = await this._reset('sleep');
+        mouse.press(); // Away from Mochi: only the pressed button matters here.
+        await sleep(0.1);
+        for (let i = 0; i < 2; i++) {
+            mochi.play(i ? 'idle' : 'sleep');
+            mochi._press = {px: -100, py: -100, x: mochi.x, h: 200};
+            mochi._heldStep(0.03);
+            mochi._press = null;
+            mochi._vx = mochi._vh = 0; // A gentle drop, not a throw.
+            mochi._letGo();
+        }
+        mouse.release();
+        // Checked on landing, because Mochi may also pick a nap by chance later.
+        await until(() => !mochi.air, 5);
+        check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'nap', mochi.move);
+
+        await this._reset('rocket');
+        mochi.h = 300;
+        mochi._tap();
+        const height = mochi.h;
+        mochi._tap();
+        check('a popped rocket does not pop again', mochi.air && mochi.h === height, mochi.h - height);
     }
 
     async _mousePlay() {

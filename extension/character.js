@@ -378,11 +378,11 @@ export class Character {
             this._flyHome();
             return;
         }
-        if (this.move === 'hang') {
+        if (this.move === 'hang' && !this.air) {
             this._fall();
             return;
         }
-        if (this.move === 'rocket') {
+        if (this.move === 'rocket' && !this.air) {
             this._pop();
             return;
         }
@@ -419,7 +419,8 @@ export class Character {
             this.held = true;
             this._annoyed = this.clock - this._pesteredAt < 8;
             this._vx = this._vh = 0;
-            this._backToBed = {night: 'bedtime', sleep: 'nap'}[this.move] ?? null;
+            // Caught again before landing, Mochi is still on the way to bed.
+            this._backToBed = {night: 'bedtime', sleep: 'nap'}[this.move] ?? this._backToBed;
             this.play('idle');
             this.say(this.angry ? 'Put me DOWN.' : this._backToBed ? pick(SLEEPY) : pick(['Wheee!', 'Where are we going?', 'Up I go!']), 1.5);
         }
