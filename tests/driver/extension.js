@@ -631,6 +631,22 @@ export default class MochiTest extends Extension {
         await until(() => !mochi.air, 5);
         check('a sleeping Mochi caught twice still goes back to bed', mochi.move === 'nap', mochi.move);
 
+        for (const move of ['nap', 'bedtime']) {
+            await this._reset(move);
+            await mouse.tap(mochi);
+            check(`a tap does not stop ${move}`, mochi.move === move && mochi.bubble.visible, mochi.move);
+            await mouse.throw(mochi, 60, -60);
+            mouse.move(...this._corner());
+            await until(() => !mochi.air, 5);
+            check(`being picked up does not stop ${move}`, mochi.move === move, mochi.move);
+        }
+        await this._reset('sleep');
+        mochi._backToBed = 'nap';
+        mochi._letGo();
+        mochi._crashed = true;
+        await until(() => !mochi.air, 5);
+        check('bumping into a wall does not end a nap', mochi.move === 'nap', mochi.move);
+
         await this._reset('rocket');
         mochi.h = 300;
         mochi._tap();

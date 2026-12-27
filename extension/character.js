@@ -108,12 +108,12 @@ export class Character {
         // Only the body takes clicks, so windows behind the rest of the canvas stay usable.
         this.hit = new St.Widget({width: 92 * S, height: 84 * S, reactive: true});
         this.hit.connect('button-press-event', (_actor, event) => {
-            if (!this.asleep)
+            if (!this.inBed)
                 this.onTouch?.();
             if (event.get_button() === 1) {
                 const [px, py] = global.get_pointer();
                 this._press = {px, py, x: this.x, h: this.h};
-            } else if (this.asleep) {
+            } else if (this.inBed) {
                 this._tap();
             } else if (this.canAct && !this.angry) {
                 this.onAsk?.();
@@ -151,6 +151,11 @@ export class Character {
 
     get asleep() {
         return ['night', 'sleep'].includes(this.move);
+    }
+
+    // Asleep or on the way there. Nothing you do with the pointer keeps Mochi up.
+    get inBed() {
+        return this.asleep || ['bedtime', 'nap'].includes(this.move);
     }
 
     get calm() {
@@ -386,7 +391,7 @@ export class Character {
             this._pop();
             return;
         }
-        if (this.asleep) {
+        if (this.inBed) {
             this.say(pick(SLEEPY), 2.5);
             return;
         }
@@ -420,7 +425,7 @@ export class Character {
             this._annoyed = this.clock - this._pesteredAt < 8;
             this._vx = this._vh = 0;
             // Caught again before landing, Mochi is still on the way to bed.
-            this._backToBed = {night: 'bedtime', sleep: 'nap'}[this.move] ?? this._backToBed;
+            this._backToBed = {night: 'bedtime', bedtime: 'bedtime', sleep: 'nap', nap: 'nap'}[this.move] ?? this._backToBed;
             this.play('idle');
             this.say(this.angry ? 'Put me DOWN.' : this._backToBed ? pick(SLEEPY) : pick(['Wheee!', 'Where are we going?', 'Up I go!']), 1.5);
         }
@@ -488,11 +493,13 @@ export class Character {
             this.play('splat');
             for (let i = 0; i < 8; i++)
                 this.puff('star', between(-50, 50), -14, between(-70, 70), between(-90, -30), {c: '#ffc93c', g: 120, s: between(4, 7)});
+        } else if (this._backToBed) {
+            this.play(this._backToBed);
         } else if (this._crashed) {
             this.play('dizzy');
             this.say(pick(['Whoa… two of you!', 'Again! Again!']), 2.2);
         } else {
-            this.play(this._backToBed ?? 'hop');
+            this.play('hop');
         }
         this._backToBed = null;
     }
@@ -532,7 +539,7 @@ export class Character {
     }
 
     _bedStep(dt) {
-        const inBed = ['bedtime', 'night', 'nap', 'sleep'].includes(this.move) ||
+        const inBed = this.inBed ||
             ['morning', 'getup'].includes(this.move) && this.t < 1.8;
         const tucked = this.asleep || ['bedtime', 'nap'].includes(this.move) && this.t > 3.7;
         const towards = (value, on, speed) => clamp(value + (on ? dt : -dt) * speed, 0, 1);

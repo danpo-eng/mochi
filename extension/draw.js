@@ -236,8 +236,13 @@ function shaded(cx, cy, rx, ry) {
 // Each returns where hats and props go: hands, top of the head, mouth height, hat width.
 const CAST = {
     mochi(p) {
-        if (!p.sit)
-            box(-15, -20, 30, 20 + p.dangle * 4, 9.5, SHADE);
+        if (!p.sit) {
+            [-19, 19].forEach((x, i) => {
+                // A lifted foot swings forward, the other one slides back.
+                const swing = p.step === null ? 0 : -cos(p.step + i * PI) * 5 * p.stride;
+                box(x + swing - 10.5, -20 - lifted(p, i), 21, 20 + p.dangle * 4, 9.5, SHADE);
+            });
+        }
         const L = hand(-1, 43, -40, 17 * p.reach, p.aL), R = hand(1, 43, -40, 17 * p.reach, p.aR);
         line(13, SHADE, -42, -40, ...L);
         line(13, SHADE, 42, -40, ...R);
@@ -256,7 +261,7 @@ const CAST = {
         eye(-17, -51, 1.1, p, -1);
         eye(17, -51, 1.1, p, 1);
         mouth(0, -42, 1.05, p);
-        return {L, R, top: -88, my: -40, hat: 1, feet: [0]};
+        return {L, R, top: -88, my: -40, hat: 1, feet: [-21, 21]};
     },
     sunny(p) {
         if (!p.sit) {

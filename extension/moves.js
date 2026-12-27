@@ -31,7 +31,7 @@ export const ROCKET_SEAT = 46; // how high Mochi sits in the rocket
 export function basePose(t) {
     return {
         x: 0, y: 0, rot: 0, sx: 1, sy: 1 + sin(t * 2.6) * 0.018, grow: 1,
-        aL: 0.12, aR: 0.12, reach: 1, step: null, dangle: 0, sit: false, kick: 0, hang: false,
+        aL: 0.12, aR: 0.12, reach: 1, step: null, stride: 0, dangle: 0, sit: false, kick: 0, hang: false,
         rocket: 0, aboard: false, flame: 0, lift: 0, tilt: 0,
         eyes: 'open', mouth: 'smile', blush: 0.75, lx: 0, ly: 0, blink: false,
         prop: null, dir: 1, rainbow: false, bed: 0, cover: 0, shadow: 1, t, at: 0, k: 0,
@@ -40,11 +40,11 @@ export function basePose(t) {
 
 function strut(p, s, b) {
     p.step = s;
-    // Bounces along: tall in the air, squished on landing.
-    p.y = abs(sin(s)) * 8;
-    p.rot = b.dir * 0.04 + sin(s) * 0.03;
-    p.sy = 1.03 - abs(cos(s)) ** 3 * 0.1;
-    p.sx = 2 - p.sy;
+    p.stride = b.dir;
+    // Waddles from one foot to the other.
+    p.y = abs(sin(s)) * 4;
+    p.rot = sin(s) * 0.075;
+    p.sy = 1 - abs(cos(s)) * 0.035;
     p.lx = b.dir;
     p.ly = 0;
     p.aL = 0.15 + sin(s) * 0.12;
