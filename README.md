@@ -2,7 +2,7 @@
 
 Mochi is a squishy little friend who lives at the bottom of your GNOME desktop.
 
-During the day Mochi sits around and keeps busy: juggling, blowing bubbles, going for a walk. Sometimes Mochi builds a rocket that pops in mid-air, dances, tells jokes, falls off the top of your screen, or invites friends over to play. You can tap, pet, drag and throw Mochi. Throw too hard and Mochi sulks until you give a cookie. Around ten at night Mochi pulls up a bed and sleeps until morning. Tap a sleeping Mochi and you only get a mumble, but `mochi play dance` always works.
+During the day Mochi sits around and keeps busy: playing with a ball, blowing bubbles, or carving a little wooden figure to show you. Sometimes Mochi builds a rocket and looks out of its little window until it pops in mid-air, dances, tells jokes, falls off the top of your screen, or invites friends over to play. You can tap, pet, drag and throw Mochi. Throw too hard and Mochi sulks until you give a cookie. Around ten at night Mochi pulls up a bed and sleeps until morning. Tap a sleeping Mochi and you only get a mumble, but `mochi play dance` always works.
 
 ## Supported systems
 

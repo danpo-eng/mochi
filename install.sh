@@ -70,7 +70,7 @@ main() {
     fi
     rm -rf "$target"
     mkdir -p "$target"
-    cp "$source_dir"/extension/* "$target"/
+    cp -r "$source_dir"/extension/* "$target"/
     [[ -z $settings ]] || printf '%s\n' "$settings" > "$target/settings.js"
 
     command_file=$HOME/.local/bin/mochi
