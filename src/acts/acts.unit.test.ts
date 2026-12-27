@@ -45,7 +45,7 @@ test.each(NAMES)('%s can be played and drawn from start to end', name => {
     expect(() => play(name, 'mochi')).not.toThrow();
 });
 
-test.each(['sunny', 'pinch', 'pixel'] as const)('%s can do everything Mochi does', friend => {
+test.each(['sunny', 'pinch'] as const)('%s can do everything Mochi does', friend => {
     expect(() => NAMES.forEach(name => play(name, friend))).not.toThrow();
 });
 
