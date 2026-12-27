@@ -718,7 +718,7 @@ export class Character {
         const p = this.pose = this._makePose();
         const feet = floor - this.h - p.y * S;
         place(this.canvas, this.x - HALF * S, feet - ABOVE * S);
-        place(this.hit, this.x + (p.x - 46) * S, feet - (84 + p.lift) * S);
+        place(this.hit, this.x + (p.x - 46) * S, feet - (84 + (p.aboard ? 40 : p.lift)) * S);
         const key = MOVES[this.move].quiet && this.calm && !this._bed && !this.particles.length ? poseKey(p) : null;
         if (key === null || key !== this._drawnKey)
             this.canvas.queue_repaint();
@@ -741,7 +741,7 @@ export class Character {
             .with('balloon', () => 50)
             .with('juggle', () => 45)
             .with('sleep', () => 24)
-            .otherwise(() => this.who === 'pinch' ? 0 : 4) + (p.aboard ? p.lift + 22 : 0);
+            .otherwise(() => this.who === 'pinch' ? 0 : 4) + (p.aboard ? 125 : 0);
         let y = feet - (94 * p.grow * Math.max(p.sy, 0.5) + extra) * S - height - 4;
         if (y < top)
             y = feet + 8;
