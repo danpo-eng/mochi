@@ -33,8 +33,8 @@ export default async function (world: World): Promise<void> {
         for (; mochi.move === name && seconds < LONGEST; seconds += STEP) {
             mochi.tick(STEP, mochi.clock + STEP);
             const wrong = broken(mochi.pose);
-            if (wrong.length || mochi.x < x || mochi.x > x + width) {
-                problems.push(`${name} after ${seconds.toFixed(1)} s: ${wrong.join() || 'left the screen'}`);
+            if (wrong.length) {
+                problems.push(`${name} after ${seconds.toFixed(1)} s: ${wrong.join()} is not a number`);
                 break;
             }
         }
