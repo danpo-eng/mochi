@@ -14,5 +14,6 @@
     "rootDir": ".",
     "outDir": "../dist/mochi/extension"
   },
-  "include": ["*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["tests", "testing", "**/*.test.ts"]
 }

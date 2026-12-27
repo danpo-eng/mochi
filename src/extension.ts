@@ -1,21 +1,22 @@
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 
 import {match} from 'ts-pattern';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Character, bounds, greeting} from './character.js';
-import {Battery} from './battery.js';
-import type {BatteryEvent} from './battery.js';
-import {Config} from './config.js';
-import {between, clamp, pick} from './math.js';
-import {TRICKS, isTrick} from './moves.js';
-import {Visit} from './shows.js';
+import {Visit} from './acts/friends/visit.js';
+import {TRICKS, isTrick} from './acts/index.js';
+import {Config} from './commands/config.js';
+import {Character, greeting} from './core/character.js';
+import {between, clamp, pick, weighted} from './core/math.js';
+import type {EventName, Trick} from './core/types.js';
+import type {BatteryEvent} from './day/battery.js';
+import {Battery} from './day/battery.js';
+import {bounds} from './desktop/desktop.js';
 import {HABITS, PESTER_MINUTES, PHRASES, VISIT_MINUTES} from './settings.js';
-import type {EventName, Trick} from './types.js';
 
 const FAST_MS = 33;
 const CALM_MS = 100;
@@ -27,21 +28,11 @@ const MUMBLES = ['mmm… cookies…', 'five more minutes…', 'no, YOU are squis
 const HINTS = ['I\'m Mochi! Tap me!', 'Hehe! Now pick me up and throw me!'];
 const HINT_SECONDS = 12;
 const HINT_LIMIT = 50; // seconds, then Mochi stops teaching
+
 // Dancing is half as likely as any other trick.
 const OFTEN = [...TRICKS, ...TRICKS.filter(k => k !== 'dance')];
 const EVENTS: Record<EventName, [number, number]> = {pester: PESTER_MINUTES, visit: VISIT_MINUTES};
 const EVENT_NAMES: EventName[] = ['pester', 'visit'];
-
-function weighted<K extends string>(table: Record<K, number>): K {
-    const entries = Object.entries(table) as [K, number][];
-    let roll = Math.random() * entries.reduce((sum, [, weight]) => sum + weight, 0);
-    for (const [key, weight] of entries) {
-        roll -= weight;
-        if (roll < 0)
-            return key;
-    }
-    return entries[0][0];
-}
 
 function pointerIsFree(): boolean {
     const [px, py, mods] = global.get_pointer();
