@@ -114,4 +114,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: v${{ github.run_number }}
-        run: gh release create "$VERSION" dist/mochi.tar.gz --target "$GITHUB_SHA" --title "Mochi $VERSION" --generate-notes
+        # Running this again for the same merge finds its release already there.
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            gh release upload "$VERSION" dist/mochi.tar.gz --clobber
+          else
+            gh release create "$VERSION" dist/mochi.tar.gz --target "$GITHUB_SHA" --title "Mochi $VERSION" --generate-notes
+          fi
