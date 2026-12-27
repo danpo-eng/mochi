@@ -1,13 +1,11 @@
 // The bodies of Mochi and the friends.
-import Cairo from 'cairo';
-
 import {match} from 'ts-pattern';
 
 import {lerp} from '../core/math.js';
 import type {Eyes, Point, Pose, Who} from '../core/types.js';
-import {paint, BODY, GOLD, INK, LIGHT, MOUTH, PINK, RED, SHADE, TAU, WHITE, at, box, cr, ell, faded, fill, heart, line, oval, rect, star, stroke} from './canvas.js';
+import {BODY, GOLD, INK, LIGHT, MOUTH, PINK, RED, SHADE, TAU, WHITE, at, box, cr, ell, faded, fill, heart, line, oval, paint, star, stroke} from './canvas.js';
 
-const {sin, cos, abs, min, max, round, PI} = Math;
+const {sin, cos, abs, max, PI} = Math;
 
 const eyeKind = (p: Pose): Eyes => p.eyes === 'open' && p.blink ? 'shut' : p.eyes;
 
@@ -206,62 +204,4 @@ export const CAST: Record<Who, (p: Pose) => Anchors> = {
         mouth(0, -43, 1.2, p);
         return {L, R, top: -97, my: -40, hat: 1, feet: []};
     },
-    pixel(p) {
-        const u = 5, r = (c: string, x: number, y: number, w: number, h: number) => rect(x * u, y * u, w * u, h * u, c);
-        const snap = (v: number) => round(v / 2.5) * 2.5;
-        cr.setAntialias(Cairo.Antialias.NONE);
-        if (!p.sit)
-            [-7, -4, 2, 5].forEach((x, i) => r(SHADE, x, -4, 2, 4 - (lifted(p, i) > 2 ? 1 : 0) + (p.dangle ? 1 : 0)));
-        const snapped = ([x, y]: Point): Point => [snap(x), snap(y)];
-        const L = snapped(hand(-1, 43, -40, 14 * p.reach, p.aL));
-        const R = snapped(hand(1, 43, -40, 14 * p.reach, p.aR));
-        for (const [h, d] of [[L, -1], [R, 1]] as [Point, number][]) {
-            const x = min(d * 40, h[0] - u), end = max(d * 40, h[0] + u);
-            const y = min(h[1] - u, -42.5), low = max(h[1] + u, -32.5);
-            rect(x, -42.5, end - x, 10, BODY);
-            rect(h[0] - u, y, 10, low - y, BODY);
-        }
-        r(BODY, -8, -15, 16, 11);
-        r(BODY, -7, -16, 14, 1);
-        r(LIGHT, -7, -16, 8, 1);
-        r(LIGHT, -8, -15, 1, 3);
-        r(SHADE, -8, -5, 16, 1);
-        r(SHADE, 7, -14, 1, 9);
-        const kind = eyeKind(p);
-        const art = PIXEL_EYES[kind] ?? PIXEL_EYES.open;
-        const s = kind === 'heart' || kind === 'star' ? 1 : 0.75;
-        const ox = round(p.lx * 2) * 0.375, oy = round(p.ly * 2) * 0.375;
-        for (const e of [-4, 4]) {
-            art.forEach((row, j) => [...row].forEach((c, i) => {
-                if (PIXEL_COLORS[c])
-                    r(PIXEL_COLORS[c], e - row.length * s / 2 + i * s + ox, -10.5 - art.length * s / 2 + j * s + oy, s, s);
-            }));
-        }
-        r(PINK, -7, -8, 2, 1);
-        r(PINK, 5, -8, 2, 1);
-        const hole = (w: number, h: number) => r(MOUTH, -w / 2 + ox, -8.5, w, h);
-        match(p.mouth)
-            .with('smile', () => {
-                r(INK, -1.5 + ox, -8.5, 0.75, 0.75);
-                r(INK, 0.75 + ox, -8.5, 0.75, 0.75);
-                r(INK, -0.75 + ox, -7.75, 1.5, 0.75);
-            })
-            .with('open', 'yawn', () => hole(3, 2))
-            .with('chew', () => hole(1.5, 1 + (sin(p.t * 22) > 0 ? 0.5 : 0)))
-            .with('o', 'frown', () => hole(1.5, 2))
-            .exhaustive();
-        cr.setAntialias(Cairo.Antialias.DEFAULT);
-        return {L, R, top: -80, my: -39, hat: 0.95, feet: [-20, 20]};
-    },
-};
-
-const PIXEL_COLORS: Record<string, string> = {'#': INK, o: WHITE, h: RED, y: GOLD};
-
-const PIXEL_EYES: Partial<Record<Eyes, string[]>> & {open: string[]} = {
-    open: ['.##.', '#o##', '####', '####', '.##.'],
-    shut: ['....', '....', '....', '#..#', '.##.'],
-    happy: ['....', '.##.', '#..#', '....', '....'],
-    heart: ['h.h', 'hhh', '.h.'],
-    star: ['.y.', 'yyy', 'y.y'],
-    dizzy: ['#..#', '.##.', '.##.', '#..#'],
 };

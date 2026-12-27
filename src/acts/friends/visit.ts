@@ -9,9 +9,9 @@ import type {Friend, Who} from '../../core/types.js';
 import {S, addToDesktop, bounds, place} from '../../desktop/desktop.js';
 import {BALL_RADIUS, drawBall} from './ball.js';
 
-const FRIENDS: Friend[] = ['sunny', 'pinch', 'pixel'];
-const HELLO: Record<Who, string> = {mochi: '', sunny: 'Hi Mochi!', pinch: 'Snip snap, hello!', pixel: 'Beep boop. Hi!'};
-const BYE: Record<Who, string> = {mochi: '', sunny: 'See you soon!', pinch: 'Snip snap, bye!', pixel: 'Beep. Bye!'};
+const FRIENDS: Friend[] = ['sunny', 'pinch'];
+const HELLO: Record<Who, string> = {mochi: '', sunny: 'Hi Mochi!', pinch: 'Snip snap, hello!'};
+const BYE: Record<Who, string> = {mochi: '', sunny: 'See you soon!', pinch: 'Snip snap, bye!'};
 const shuffled = <T>(list: T[]): T[] => list.map((v): [number, T] => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
 
 function addScenery(width: number, height: number, draw: (cr: Cairo.Context, width: number) => void): St.DrawingArea {
@@ -28,7 +28,7 @@ function addScenery(width: number, height: number, draw: (cr: Cairo.Context, wid
 // Friends walk in, go through the phases with Mochi, wave and walk out.
 type Phase = 'arrive' | 'hello' | 'ball' | 'dance' | 'chase' | 'laugh' | 'goodbye' | 'leave';
 
-const SLOTS = [-62, 62, -190, 190]; // Mochi first, then the friends
+const SLOTS = [-62, 62, -190]; // Mochi first, then the friends
 
 // Seconds. Arriving and leaving take as long as the walk does.
 const LENGTHS: Record<Phase, number> = {
@@ -55,7 +55,7 @@ export class Visit {
     _turnAt = 0;
 
     constructor(mochi: Character) {
-        const guests = shuffled(FRIENDS).slice(0, pick([1, 2, 2, 3]));
+        const guests = shuffled(FRIENDS).slice(0, pick([1, 2, 2]));
         this.mochi = mochi;
         this.clock = mochi.clock;
         const {edgeLeft, edgeRight, left, right} = bounds();
