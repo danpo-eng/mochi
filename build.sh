@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 
 if [[ -z ${MOCHI_IN_CONTAINER:-} ]] && ! command -v npm >/dev/null; then
     engine=$(command -v podman || command -v docker) || { echo "This needs npm, podman or docker." >&2; exit 1; }
-    exec "$engine" run --rm -v "$PWD":/mochi:Z -w /mochi -e MOCHI_IN_CONTAINER=1 docker.io/library/node:22-slim bash build.sh "$@"
+    exec "$engine" run --rm -v "$PWD":/mochi:Z -w /mochi -e MOCHI_IN_CONTAINER=1 -e "MOCHI_VERSION=${MOCHI_VERSION:-}" docker.io/library/node:22-slim bash build.sh "$@"
 fi
 
 # ci installs exactly what package-lock.json lists. No package may run its own scripts.
@@ -37,6 +37,8 @@ echo "export {default} from './testing/driver.js';" > dist/driver/extension.js
 cp src/metadata.json "$extension"
 cp src/testing/metadata.json dist/driver
 cp mochi install.sh LICENSE dist/mochi
+# What "mochi --version" shows. GitHub sets the number when it publishes a release.
+echo "${MOCHI_VERSION:-development version}" > "$extension/version"
 
 # GNOME cannot load npm packages, so ts-pattern travels along as a file.
 (cd "$extension" && grep -rl "from 'ts-pattern'" .) | while read -r file; do

@@ -32,6 +32,8 @@ Then log out and back in. Do not use `sudo`.
 | `mochi doctor` | Find out why Mochi is not working, and how to fix it |
 | `mochi update` | Get the newest version. Your settings are kept if they still fit, and saved as a backup if not |
 | `mochi uninstall` | Remove Mochi |
+| `mochi --version` | Show which version you have |
+| `mochi --help` | Explain all of this. `mochi help play` explains one command |
 
 If your terminal cannot find `mochi`, use `~/.local/bin/mochi` instead.
 

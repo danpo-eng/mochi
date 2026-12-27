@@ -14,20 +14,119 @@ fail() {
 
 usage() {
     cat <<'HELP'
+Mochi is a squishy little friend who lives at the bottom of your desktop.
+
 Usage: mochi COMMAND
 
-  start       show Mochi
-  stop        hide Mochi
-  play NAME   ask Mochi to do something, for example: mochi play dance
-  color NAME  change Mochi's color, for example: mochi color mint
-  wear NAME   dress Mochi up, for example: mochi wear beanie
-  sleep 22:00 7:00
-              set when Mochi goes to bed and wakes up (or: mochi sleep off)
-  settings    change the size, phrases and how often things happen
-  doctor      find out why Mochi is not working
-  update      get the newest version and keep your settings
-  uninstall   remove Mochi
+Play
+  mochi play              see everything Mochi can do
+  mochi play dance        ask Mochi to dance
+  mochi play friends      invite Mochi's friends over
+
+Dress up
+  mochi color mint        change the color (mochi color lists them all)
+  mochi wear beanie       put something on (mochi wear lists the outfits)
+
+Every day
+  mochi stop              hide Mochi, for example during a meeting
+  mochi start             bring Mochi back
+  mochi sleep 22:00 7:00  set when Mochi goes to bed and wakes up
+  mochi sleep off         no bedtime
+  mochi settings          change the size, the phrases and how often things happen
+
+Help
+  mochi doctor            find out why something does not work, and how to fix it
+  mochi update            get the newest version and keep your settings
+  mochi uninstall         remove Mochi
+  mochi --version         show which version you have
+  mochi help play         learn more about one command, here: play
+
+With the mouse: tap Mochi, rub Mochi, right-click for a trick, or pick Mochi up and throw.
+More: https://github.com/danpo-eng/mochi
 HELP
+}
+
+# What Mochi can do, one per line: the name, then what happens.
+things() {
+    cat <<'THINGS'
+dance     dances to a favorite song
+hug       gives you a big hug
+kind      says something kind
+joke      tells a joke
+juggle    juggles three balls
+flip      does a backflip
+party     throws confetti
+balloon   floats up with a balloon
+bubbles   blows bubbles
+rainbow   makes a rainbow for you
+sneeze    sneezes. Bless you!
+trip      trips over, and pretends it was on purpose
+hang      hangs from the top of the screen, and falls
+peek      hides at the side of the screen, and peeks out
+skate     rides a skateboard across the screen
+fly       builds a rocket and flies until it pops
+friends   has friends over to play
+THINGS
+}
+
+# help_for COMMAND explains one command.
+help_for() {
+    case $1 in
+        play)
+            echo "Ask Mochi to do something. Pick one of these:"
+            echo
+            things | sed 's/^/  mochi play /'
+            echo
+            echo "Mochi may say \"One moment!\" while busy. At night this wakes Mochi up for a little while."
+            ;;
+        color)
+            echo "Change Mochi's color, for example: mochi color mint"
+            echo
+            color
+            echo "Back to the usual one: mochi color coral"
+            ;;
+        wear)
+            echo "Dress Mochi up, for example: mochi wear beanie"
+            echo
+            wear
+            echo "Take it off again: mochi wear none"
+            ;;
+        sleep)
+            echo "Set when Mochi goes to bed and wakes up, in 24-hour time."
+            echo
+            sleep_times
+            ;;
+        start | stop)
+            echo "mochi stop hides Mochi, and mochi start brings Mochi back. Nothing gets lost."
+            ;;
+        settings)
+            echo "Opens the settings: your name, Mochi's size, the phrases, and how often things happen."
+            echo "Log out and back in after a change."
+            ;;
+        doctor)
+            echo "Checks if Mochi works. If not, it says how to fix it. The text it prints is also what"
+            echo "to copy when you report a problem."
+            ;;
+        update)
+            echo "Gets the newest version. Your settings are kept if they still fit, and saved as a backup if not."
+            echo "Log out and back in afterwards."
+            ;;
+        uninstall)
+            echo "Removes Mochi, the settings and this command. Install Mochi again any time."
+            ;;
+        *)
+            usage
+            ;;
+    esac
+}
+
+show_version() {
+    [[ -d $folder ]] || fail "Mochi is not installed."
+    echo "Mochi $(version)"
+}
+
+version() {
+    cat "$folder/version" 2>/dev/null || echo "from before versions had numbers"
 }
 
 color() {
@@ -77,11 +176,16 @@ wear() {
 }
 
 play() {
-    local name=${1:-} things="dance hug kind joke juggle flip party balloon bubbles rainbow sneeze trip hang peek skate fly friends"
-    if [[ -z $name || $name == *" "* || " $things " != *" $name "* ]]; then
-        echo "Mochi can: ${things// /, }"
-        [[ -z $name ]] || exit 2
+    local name=${1:-}
+    if [[ -z $name ]]; then
+        help_for play
         return
+    fi
+    if ! things | cut -d' ' -f1 | grep -xF -- "$name" > /dev/null; then
+        echo "Mochi does not know \"$name\"."
+        echo
+        help_for play
+        exit 2
     fi
     need_mochi
     gnome-extensions list --enabled | grep -qx "$uuid" || fail "Mochi is hiding. Bring Mochi back with: mochi start"
@@ -198,7 +302,7 @@ graphics() {
 }
 
 doctor() {
-    local problems=0 version info state error errors
+    local problems=0 gnome info state error errors
     good() { echo "✓ $1"; }
     bad() {
         echo "✗ $1"
@@ -207,15 +311,15 @@ doctor() {
     }
 
     command -v gnome-shell >/dev/null || fail "Mochi needs the GNOME desktop."
-    version=$(gnome-shell --version | grep -oE '[0-9][0-9.]*' | head -n1)
+    gnome=$(gnome-shell --version | grep -oE '[0-9][0-9.]*' | head -n1)
     if [[ ! -f $folder/metadata.json ]]; then
         bad "Mochi is not installed" "use the install command in https://github.com/danpo-eng/mochi"
     else
         good "Mochi is installed"
-        if grep -q "\"${version%%.*}\"" "$folder/metadata.json"; then
-            good "Mochi supports GNOME ${version%%.*}"
+        if grep -q "\"${gnome%%.*}\"" "$folder/metadata.json"; then
+            good "Mochi supports GNOME ${gnome%%.*}"
         else
-            bad "This Mochi does not know GNOME ${version%%.*}" "mochi update"
+            bad "This Mochi does not know GNOME ${gnome%%.*}" "mochi update"
         fi
 
         if [[ $(gsettings get org.gnome.shell disable-user-extensions) == true ]]; then
@@ -251,8 +355,9 @@ doctor() {
     fi
 
     echo
+    [[ ! -d $folder ]] || echo "Mochi:    $(version)"
     echo "Linux:    $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
-    echo "GNOME:    $version, ${XDG_SESSION_TYPE:-unknown session}"
+    echo "GNOME:    $gnome, ${XDG_SESSION_TYPE:-unknown session}"
     echo "Screens:  $(screens)"
     echo "Graphics: $(graphics)"
     [[ -z ${errors:-} ]] || printf 'Log:\n%s\n' "$errors"
@@ -268,6 +373,11 @@ doctor() {
 
 main() {
     [[ $EUID -ne 0 ]] || fail "Please run this without sudo: Mochi belongs to one user."
+    # "mochi play --help" is the same as "mochi help play".
+    if [[ ${2:-} == -h || ${2:-} == --help ]]; then
+        help_for "$1"
+        return
+    fi
     case ${1:-help} in
         start)
             need_mochi
@@ -287,8 +397,11 @@ main() {
         color) color "${2:-}" ;;
         sleep) sleep_times "${@:2}" ;;
         settings | doctor | update | uninstall) "$1" ;;
-        help | -h | --help) usage ;;
+        help | -h | --help) help_for "${2:-}" ;;
+        version | -v | -V | --version) show_version ;;
         *)
+            echo "Mochi does not know the command \"$1\"." >&2
+            echo >&2
             usage >&2
             exit 2
             ;;
