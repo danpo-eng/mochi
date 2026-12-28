@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the tests a change needs: "none", "all" or a list such as "install,play,sleep".
-# Usage: src/testing/run/pick.sh [BASE] compares with a branch or commit, origin/main if not given.
+# Usage: src/testing/run/pick.sh [BASE] compares with a branch or commit, origin/develop if not given.
 #        src/testing/run/pick.sh -      reads the changed files from standard input.
 set -uo pipefail
 
@@ -39,7 +39,7 @@ while read -r file || [[ -n $file ]]; do
         # Everything depends on the other files, and a new folder has no rule yet.
         *) echo all; exit ;;
     esac
-done < <(changed_files "${1:-origin/main}")
+done < <(changed_files "${1:-origin/develop}")
 
 [[ -n $picked ]] || { echo none; exit; }
 tr ' ' '\n' <<< "$picked" | sed '/^$/d' | sort -u | paste -sd,
