@@ -1,11 +1,27 @@
 # Adding something to Mochi
 
-1. Make a branch: `git switch -c my-feature`
+1. Make a branch from `develop`: `git switch develop`, then `git switch -c my-feature`
 2. Write the feature in `src/`, and a test next to it.
 3. Run `./build.sh`. It checks the types and builds the JavaScript that GNOME runs, in `dist/`. Then `./install.sh` installs it for you. Building needs npm, podman or docker.
 4. Run `./test.sh`. It looks at the files you changed and runs only the tests they need.
-5. Open a pull request and fill in the form. GitHub runs those same tests on the oldest and newest supported GNOME that is easy to get.
-6. After merging, GitHub runs every test on every distro. If they pass, it publishes a new release, which is what people install.
+5. Open a pull request into `develop` and fill in the form. GitHub runs those same tests on the oldest and newest supported GNOME that is easy to get.
+6. After merging, GitHub runs every test on every distro. People get your change with the next release.
+
+## Releasing
+
+`develop` holds the work for the next release, and `main` holds what people install.
+
+1. On a branch from `develop`, raise the version with `npm version minor --no-git-tag-version` and merge it into `develop`.
+2. Open a pull request from `develop` into `main`, and merge it with a merge commit, not a squash.
+3. When every test passes on `main`, GitHub publishes the release and its tag.
+
+Versions follow [Semantic Versioning](https://semver.org), as `major.minor.patch`:
+
+| Change | Example |
+|---|---|
+| Only fixes: `patch` | 0.1.0 to 0.1.1 |
+| Something new: `minor` | 0.1.1 to 0.2.0 |
+| Ready to call stable, and later any change that breaks what people use: `major` | 0.2.0 to 1.0.0 |
 
 ## Code style
 

@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   # A pull request runs the tests its files need, on the oldest and newest GNOME.
-  # main runs everything on every distro, unless only text changed.
+  # main and develop run everything on every distro, unless only text changed.
   pick:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -98,7 +98,8 @@ jobs:
           TEST: ${{ needs.test.result }}
         run: '[[ $PICK == success && $BUILD == success && ( $TEST == success || $TEST == skipped ) ]]'
 
-  # Publishes what was merged, once it passed. The installer downloads the latest release.
+  # Publishes the version in package.json once main passed. The installer downloads the latest release.
+  # A version that is already out is left alone, so raise the number to release again.
   release:
     needs: [pick, passed]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.pick.outputs.tests != 'none'
@@ -110,16 +111,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: ./build.sh
-        env:
-          MOCHI_VERSION: v${{ github.run_number }}
       - env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: v${{ github.run_number }}
-        # Running this again for the same merge finds its release already there.
+        # --latest, or GitHub may keep offering the old v40, which looks newer than v0.1.0.
         run: |
-          if gh release view "$VERSION" > /dev/null 2>&1; then
-            gh release upload "$VERSION" dist/mochi.tar.gz --clobber
-          else
-            gh release create "$VERSION" dist/mochi.tar.gz --target "$GITHUB_SHA" --title "Mochi $VERSION" --generate-notes
+          version=v$(jq -r .version package.json)
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "::notice::$version is already released. Raise the version in package.json to release again."
+            exit
           fi
+          MOCHI_VERSION=$version ./build.sh
+          gh release create "$version" dist/mochi.tar.gz --target "$GITHUB_SHA" --title "Mochi $version" --latest --generate-notes
